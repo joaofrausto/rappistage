@@ -2317,6 +2317,7 @@ details.ctype-block[open] > summary{ margin-bottom:6px; }
 /* RappiStage 97: marcar motivo de cancelamento liga a série % Cancelamento no gráfico (os motivos aparecem em qualquer lupa). */
 /* RappiStage 100: sem "Mensal (MTD)" nas lupas de KPIs Operações. */
 /* RappiStage 104: Monthly/Quarterly com período em aberto ganham "Meses até a data (MTD)" / "Trimestres até a data (QTD)". */
+/* RappiStage 188: (1) Growth na ordem padrão (Insights, Usuários, Search, Peças, Comunicações, Calendário, Resultados de Investimentos, Budget, Proposta); (2) Espaço do AGM solto e sempre por último em todos os blocos; (3) Proposta de Investimento sem "— Mês Seguinte" e com coluna Período; (4) gráfico de motivos com o total da categoria (ex.: Parceiro inteiro) sem abrir submotivos; (5) gráfico da lupa na apresentação ocupa a tela toda. */
 /* RappiStage 187: (1) lupa de MKD volta a ter o "＋ Adicionar KPI" (abre só com MKD marcado, os demais KPIs ficam na lista); (2) Search (Busca) na configuração do Growth vira card igual ao da apresentação (clique abre a lupa); (3) cancelamentos sem a observação do nível selecionado ("só Parceiro"…); (4) vitrine de ruptura com os 50 produtos mais ofensores. */
 /* RappiStage 186: (1) marcar/desmarcar motivos e níveis na lupa não pula mais para a aba Gráficos (fica na aba e na rolagem em que estava); (2) lupa da apresentação com o mesmo ícone da configuração (🔎 no círculo); (3) na apresentação as opções de configuração (modo de exibição, tipo de gráfico, KPIs, projeção, níveis/motivos, tabela do funil, "só com comentário") não aparecem — só o que o AGM escolheu; a tabela do funil só vai se estiver marcada; (4) Growth: cards de peças/calendário sem a contagem de arquivos; (5) lupas dos KPIs de Usuários dentro do card do Growth abrem por cima do card. */
 /* RappiStage 185: a árvore de motivos (gráfico e detalhamento) do GRÁFICO mostra sempre todos os motivos — Parceiro, UX, Usuário, Tech, Outros (sem RT) — mesmo quando o % Cancelamento está filtrado em só alguns níveis; quem escolhe o que aparece são as caixinhas da própria árvore. O Motivos Ofensores continua seguindo os níveis/submotivos marcados. Tráfego (SST): 🏙️ Tráfego por cidade em aba própria, ao lado de 📋 Tráfego por loja. */
@@ -5080,6 +5081,24 @@ const MOCK_DATA = {
     },
   ],
 };
+/* RappiStage 188: ordem padrão do Growth e Espaço do AGM solto, sempre o último sub-bloco de cada bloco */
+var RS_GROWTH_ORDER = { weekly:['w-u-kpi','w-g-gallery','w-g-commercial-calendar','w-g-budget','w-g-biweek','w-g-invest'],
+  monthly:['m-u-kpi','m-g-search','m-g-gallery','m-g-comms','m-g-commercial-calendar','m-g-invest','m-g-invest-mecanica','m-g-budget','m-g-proposal'],
+  quarterly:['q-u-kpi','q-g-gallery','q-g-commercial-calendar'] };
+function rsIsAgmItem(it){ return !!it && it.kind === 'textarea' && /^Espaço do AGM$/i.test(String(it.label || '').trim()); }
+function rsGrowthSort(b, mt){ const O = RS_GROWTH_ORDER[mt]; if(!O || !/-growth$/.test(b.id || '')) return;
+  const rank = it => { const i = O.indexOf(it.id); return i === -1 ? O.length : i; };
+  b.items = (b.items || []).map((it, i) => ({ it, i })).sort((a, c) => rank(a.it) - rank(c.it) || a.i - c.i).map(x => x.it); }
+function rsAgmLast(b, addIfMissing){ if(!b || isChartOnlyBlock(b)) return; const its = b.items || (b.items = []);
+  let ag = its.filter(rsIsAgmItem);
+  if(!ag.length && addIfMissing) ag = [{ id: b.id + '-agm', kind:'textarea', label:'Espaço do AGM', selected:true, placeholder:'Contexto e informações relevantes...', value:'', images:[], attachments:[] }];
+  ag.forEach(a => { delete a.joinTo; });
+  b.items = its.filter(it => !rsIsAgmItem(it)).concat(ag); }
+Object.keys(MOCK_DATA).forEach(mt => (MOCK_DATA[mt] || []).forEach(b => {
+  if(/-growth$/.test(b.id || '')) b.noInsights = false; // Insights é o 1º do Growth em todas as reuniões
+  rsGrowthSort(b, mt); rsAgmLast(b, true);
+  (b.items || []).forEach(it => { if(it.kind === 'invest-calc') it.label = String(it.label || '').replace(/ — Mês Seguinte$/, ''); });
+}));
 
 /* ===========================================================================
    DADOS REAIS DA PANVEL (rodada de teste com base real) — calculados a partir
@@ -11279,7 +11298,7 @@ function renderInvestCalc(wrap, item){
 
   const colToggles = document.createElement('div');
   colToggles.className = 'invest-col-toggles';
-  const COL_LABELS = { budget:'Budget Proposto (R$)', roi:'ROI x', retorno:'Retorno Estimado (R$)' };
+  const COL_LABELS = { periodo:'Período', budget:'Budget Proposto (R$)', roi:'ROI x', retorno:'Retorno Estimado (R$)' }; // RappiStage 188: + Período
   colToggles.innerHTML = `<span class="invest-col-toggles-label">Indicadores no documento final:</span>` + Object.entries(COL_LABELS).map(([key,label]) => `
     <label class="invest-col-check"><input type="checkbox" data-col="${key}" ${item.columnsVisible[key] !== false ? 'checked' : ''}> ${label}</label>
   `).join('');
@@ -11290,7 +11309,7 @@ function renderInvestCalc(wrap, item){
   table.className = 'invest-table';
   table.innerHTML = `
     <thead><tr>
-      <th>Campanha</th><th data-col="budget">Budget Proposto (R$)</th>
+      <th>Campanha</th><th data-col="periodo">Período</th><th data-col="budget">Budget Proposto (R$)</th>
       <th data-col="roi">ROI Esperado (x)</th><th data-col="retorno">Retorno Estimado (R$)</th><th></th>
     </tr></thead>
     <tbody></tbody>
@@ -11420,12 +11439,14 @@ function renderInvestCalc(wrap, item){
       tr.className = rowHealthClass(camp.roiMultiplier);
       tr.innerHTML = `
         <td><input type="text" class="camp-name" value="${camp.name}"></td>
+        <td data-col="periodo"><input type="text" class="camp-periodo" placeholder="ex.: 01/12 a 15/12" value="${escapeHtml(camp.periodo || '')}"></td>
         <td data-col="budget"><input type="text" inputmode="numeric" class="camp-budget"></td>
         <td data-col="roi"><input type="number" class="camp-roi" min="0" step="0.1" value="${camp.roiMultiplier}"></td>
         <td data-col="retorno" class="invest-result">${formatCurrencyBR(retorno)}</td>
         <td><button type="button" class="invest-remove" title="Remover campanha">✕</button></td>
       `;
       tr.querySelector('.camp-name').addEventListener('input', (e) => { camp.name = e.target.value; });
+      tr.querySelector('.camp-periodo').addEventListener('input', (e) => { camp.periodo = e.target.value; }); // RappiStage 188
       /* Item (rodada de ajustes): Budget Proposto ganha a mesma máscara de moeda (R$) usada no
          waterfall de "Projeção" — ver attachCurrencyMaskInput. */
       attachCurrencyMaskInput(tr.querySelector('.camp-budget'), () => camp.budget || 0, (reais) => {
@@ -11532,7 +11553,15 @@ function rsExpandMotivos(list, labels, sel, mot, types){
   list.forEach(function(ds){
     if(/^% Cancelamento/.test(ds.label) && !/ · /.test(ds.label)){
       var tp = (types && types[ds.label] === 'line') ? 'line' : 'bar'; // motivos empilham em barra (ou seguem "Linha" da série de % Cancelamento)
-      sel.forEach(function(n){ var arr = S.motivos[n]; if(!arr) return; if(types) types[n] = tp;
+      var COR = { 'Parceiro':'#E8501B', 'UX':'#2F6FE4', 'Usuário':'#8551D3', 'Tech':'#0891B2', 'Outros':'#78716C', 'Entregador':'#16A34A' }; /* RappiStage 188: total da categoria */
+      var subSel = sel.filter(function(n){ return n.indexOf('cat:') !== 0; });
+      sel.filter(function(n){ return n.indexOf('cat:') === 0; }).forEach(function(cn){ var c = cn.slice(4);
+        if(subSel.some(function(n){ return n.indexOf(c + ' › ') === 0; })) return; /* submotivo marcado = detalhado, sem o total */
+        var keys = Object.keys(S.motivos).filter(function(n){ return n.indexOf(c + ' › ') === 0 || (c === 'Outros' && n.indexOf(' › ') === -1); }); if(!keys.length) return;
+        var lab = c + ' (total)'; if(types) types[lab] = tp;
+        out.push({ label: lab, format:'percent', axis:'pct', rsMotivo:true, rsColor: COR[c] || mot.cores[keys[0]] || '#64748B',
+          data: labels.map(function(L){ var i = S.labels.indexOf(L); if(i < 0) return null; var t = 0, any = false; keys.forEach(function(k){ var v = S.motivos[k][i]; if(v !== null && v !== undefined){ t += Number(v) || 0; any = true; } }); return any ? Math.round(t * 100) / 100 : null; }) }); });
+      subSel.forEach(function(n){ var arr = S.motivos[n]; if(!arr) return; if(types) types[n] = tp;
         out.push({ label: n, format:'percent', axis:'pct', rsMotivo:true, rsColor: mot.cores[n] || '#64748B',
           data: labels.map(function(L){ var i = S.labels.indexOf(L); return i > -1 ? arr[i] : null; }) }); });
     } else out.push(ds);
@@ -14266,7 +14295,7 @@ function rsMtTree(names, isOn, subHtml){
   names.forEach(function(n){ var i = n.indexOf(' › '), c = i > -1 ? n.slice(0, i) : 'Outros'; if(!by[c]){ by[c] = []; order.push(c); } by[c].push(n); });
   order.sort(function(a, b){ return ((RS_MT_ORDER.indexOf(a) + 1) || 99) - ((RS_MT_ORDER.indexOf(b) + 1) || 99); });
   return order.map(function(c){ var L = by[c], on = L.filter(isOn).length, open = !!RS_MT_OPEN[c];
-    return '<div class="rs-mt-grp" data-cat="' + c + '"><div class="rs-mt-head"><input type="checkbox" class="rs-mt-catbox"' + (on && on === L.length ? ' checked' : '') + ' onchange="rsMtCat(this)" title="Marcar/desmarcar todos os submotivos de ' + c + '">' +
+    return '<div class="rs-mt-grp" data-cat="' + c + '"><div class="rs-mt-head"><label class="chart-metric-chip dd-chart-metric-chip rs-mt-tot' + (isOn('cat:' + c) ? ' on' : '') + '" title="Mostrar o total de ' + c + ' (soma de todos os submotivos) em uma barra só"><input type="checkbox" class="rs-mot-f rs-mt-catsum" value="cat:' + c + '"' + (isOn('cat:' + c) ? ' checked' : '') + '> ' + c + ' (total)</label>' + /* RappiStage 188 */
       '<span class="rs-mt-name" onclick="rsMtToggle(this)" title="Abrir os submotivos"><span class="rs-mt-ar">' + (open ? '▾' : '▸') + '</span> ' + c + ' <span class="rs-mt-n">' + on + '/' + L.length + '</span></span></div>' +
       '<div class="rs-mt-subs"' + (open ? '' : ' hidden') + '>' + L.map(function(n){ return subHtml(n, n.indexOf(' › ') > -1 ? n.slice(n.indexOf(' › ') + 3) : n); }).join('') +
       '<button type="button" class="rs-mt-allsub" onclick="rsMtAllSubs(this)">Selecionar todos os submotivos</button></div></div>'; }).join('');
@@ -14530,6 +14559,7 @@ function exportDrilldownChartConfig(kpiLabel){
       type: item.chartType || 'line',
       seriesChartType: Object.assign({}, item.seriesChartType || {}),
       hideDelta: Object.assign({}, item.seriesHideDelta || {}), // RappiStage 105
+      motivoSel: (item.rsMotivoSel || []).slice(), // RappiStage 188: motivos/total escolhidos pelo AGM
       callouts: (item.chartCallouts || []).map(c => ({ id: c.id, xPct: c.xPct, yPct: c.yPct, ax: c.ax, ay: c.ay, text: c.text, chartKey: c.chartKey || 'combined' })), // RappiStage 143
     };
   } finally {
@@ -15982,6 +16012,7 @@ function rsMigrateBlocks(blocks, mt){
     let pos = 0; for(let j = ti - 1; j >= 0; j--){ const k = blocks.findIndex(x => x.id === tmpl[j].id); if(k !== -1){ pos = k + 1; break; } }
     blocks.splice(pos, 0, n); stats.blocks++;
   });
+  blocks.forEach(b => { if(!b._rsOrd188){ rsGrowthSort(b, b._rsExtra ? b._rsFrom : mt); b._rsOrd188 = 1; } rsAgmLast(b, false); }); // RappiStage 188
   return { blocks: blocks, stats: stats };
 }
 /* RappiStage 155: HTML de apresentação gerado ANTES da v149 (sem #rs-draft-record) vira um MODELO:
@@ -20273,12 +20304,14 @@ function renderItemStatic(item, block){
          múltiplos de cada campanha, para não distorcer o resultado quando as campanhas têm
          tamanhos diferentes. */
       const roiTotalMult = totalBudget > 0 ? totalRetorno / totalBudget : 0;
-      const headCols = ['<th>Campanha</th>', cv.budget !== false ? '<th>Budget Proposto (R$)</th>' : '', cv.roi !== false ? '<th>ROI x</th>' : '', cv.retorno !== false ? '<th>Retorno Estimado (R$)</th>' : ''].join('');
+      const showPer = cv.periodo !== false && item.campaigns.some(c => String(c.periodo || '').trim()); // RappiStage 188
+      const headCols = ['<th>Campanha</th>', showPer ? '<th>Período</th>' : '', cv.budget !== false ? '<th>Budget Proposto (R$)</th>' : '', cv.roi !== false ? '<th>ROI x</th>' : '', cv.retorno !== false ? '<th>Retorno Estimado (R$)</th>' : ''].join('');
       const bodyRows = item.campaigns.map(c => {
         const mult = pRoiMult(c);
         const retorno = pRetorno(c.budget, mult);
         const cells = [
           `<td>${escapeHtml(c.name)}</td>`,
+          showPer ? `<td>${escapeHtml(c.periodo || '—')}</td>` : '',
           cv.budget !== false ? `<td>${formatCurrencyBR(c.budget)}</td>` : '',
           cv.roi !== false ? `<td>${pFormatRoiX(mult)}</td>` : '',
           cv.retorno !== false ? `<td>${formatCurrencyBR(retorno)}</td>` : '',
@@ -21335,7 +21368,9 @@ function buildPresentationDocument(){
 .dd-overlay{position:fixed; inset:0; background:rgba(30,27,26,0.5); display:none; align-items:center; justify-content:center; z-index:999; padding:20px;}
 
 /* RappiStage 186 */
-#gOverlay{z-index:990;} /* a lupa (#ddOverlay, 999) abre por cima do card do Growth */
+#gOverlay{z-index:990;}
+#ddChartBox .dd-chart-canvas-wrap{height:max(420px, calc(100vh - 300px)) !important;} /* RappiStage 188: gráfico ocupa a lupa inteira */
+#ddChartBox .dd-chart-mini-canvas-wrap{height:max(320px, calc(100vh - 345px)) !important;} /* a lupa (#ddOverlay, 999) abre por cima do card do Growth */
 .rsyp-row:has(button, select, input){display:none !important;}
 .rs-canc-chips, .rs-cfg-only, .dd-chart-ctrl-row, .rs-kpi-add, .rs-mt-root{display:none !important;}
 .rs-funil-foot > label{display:none !important;}
@@ -22605,7 +22640,7 @@ function rsMtTree(names, isOn, subHtml){
   names.forEach(function(n){ var i = n.indexOf(' › '), c = i > -1 ? n.slice(0, i) : 'Outros'; if(!by[c]){ by[c] = []; order.push(c); } by[c].push(n); });
   order.sort(function(a, b){ return ((RS_MT_ORDER.indexOf(a) + 1) || 99) - ((RS_MT_ORDER.indexOf(b) + 1) || 99); });
   return order.map(function(c){ var L = by[c], on = L.filter(isOn).length, open = !!RS_MT_OPEN[c];
-    return '<div class="rs-mt-grp" data-cat="' + c + '"><div class="rs-mt-head"><input type="checkbox" class="rs-mt-catbox"' + (on && on === L.length ? ' checked' : '') + ' onchange="rsMtCat(this)" title="Marcar/desmarcar todos os submotivos de ' + c + '">' +
+    return '<div class="rs-mt-grp" data-cat="' + c + '"><div class="rs-mt-head"><label class="chart-metric-chip dd-chart-metric-chip rs-mt-tot' + (isOn('cat:' + c) ? ' on' : '') + '" title="Mostrar o total de ' + c + ' (soma de todos os submotivos) em uma barra só"><input type="checkbox" class="rs-mot-f rs-mt-catsum" value="cat:' + c + '"' + (isOn('cat:' + c) ? ' checked' : '') + '> ' + c + ' (total)</label>' + /* RappiStage 188 */
       '<span class="rs-mt-name" onclick="rsMtToggle(this)" title="Abrir os submotivos"><span class="rs-mt-ar">' + (open ? '▾' : '▸') + '</span> ' + c + ' <span class="rs-mt-n">' + on + '/' + L.length + '</span></span></div>' +
       '<div class="rs-mt-subs"' + (open ? '' : ' hidden') + '>' + L.map(function(n){ return subHtml(n, n.indexOf(' › ') > -1 ? n.slice(n.indexOf(' › ') + 3) : n); }).join('') +
       '<button type="button" class="rs-mt-allsub" onclick="rsMtAllSubs(this)">Selecionar todos os submotivos</button></div></div>'; }).join('');
@@ -23628,6 +23663,7 @@ function mountChartPanel(container, panelKey, label, opts){
       Object.assign(st.seriesChartType, opts.initialSeriesChartType);
     }
     if(opts.initialHideDelta) st.hideDelta = Object.assign({}, opts.initialHideDelta); // RappiStage 105
+    if(opts.initialMotivoSel && opts.initialMotivoSel.length) st.motivoSel = opts.initialMotivoSel.slice(); // RappiStage 188
   }
   /* KPI clicado entra marcado por padrão na primeira vez que aparece — sem sobrescrever uma
      escolha manual do usuário feita depois (mesmo padrão do editor principal). Alguns KPIs (ex.:
@@ -23871,6 +23907,7 @@ function renderDdChartsTab(label){
     initialLayoutMode: ddCfg ? ddCfg.layoutMode : undefined,
     initialType: ddCfg ? ddCfg.type : (isInvestParceiro || isQoqCombo || isOpCombo || isUsuariosCombo) ? 'bar' : undefined,
     initialHideDelta: ddCfg ? ddCfg.hideDelta : undefined, // RappiStage 105
+    initialMotivoSel: ddCfg ? ddCfg.motivoSel : undefined, // RappiStage 188
     initialSelectedLabels: (ddCfg && ddCfg.labels && ddCfg.labels.length) ? ddCfg.labels
       : isInvestParceiro ? ['Faturamento','Investimento do Parceiro','% Reinvestido']
       : isQoqCombo ? ['Faturamento (R$)','Variação QoQ (%)','Ticket Médio (R$)','MKD (%)']
@@ -24027,7 +24064,15 @@ function rsExpandMotivos(list, labels, sel, mot, types){
   list.forEach(function(ds){
     if(/^% Cancelamento/.test(ds.label) && !/ · /.test(ds.label)){
       var tp = (types && types[ds.label] === 'line') ? 'line' : 'bar'; // motivos empilham em barra (ou seguem "Linha" da série de % Cancelamento)
-      sel.forEach(function(n){ var arr = S.motivos[n]; if(!arr) return; if(types) types[n] = tp;
+      var COR = { 'Parceiro':'#E8501B', 'UX':'#2F6FE4', 'Usuário':'#8551D3', 'Tech':'#0891B2', 'Outros':'#78716C', 'Entregador':'#16A34A' }; /* RappiStage 188: total da categoria */
+      var subSel = sel.filter(function(n){ return n.indexOf('cat:') !== 0; });
+      sel.filter(function(n){ return n.indexOf('cat:') === 0; }).forEach(function(cn){ var c = cn.slice(4);
+        if(subSel.some(function(n){ return n.indexOf(c + ' › ') === 0; })) return; /* submotivo marcado = detalhado, sem o total */
+        var keys = Object.keys(S.motivos).filter(function(n){ return n.indexOf(c + ' › ') === 0 || (c === 'Outros' && n.indexOf(' › ') === -1); }); if(!keys.length) return;
+        var lab = c + ' (total)'; if(types) types[lab] = tp;
+        out.push({ label: lab, format:'percent', axis:'pct', rsMotivo:true, rsColor: COR[c] || mot.cores[keys[0]] || '#64748B',
+          data: labels.map(function(L){ var i = S.labels.indexOf(L); if(i < 0) return null; var t = 0, any = false; keys.forEach(function(k){ var v = S.motivos[k][i]; if(v !== null && v !== undefined){ t += Number(v) || 0; any = true; } }); return any ? Math.round(t * 100) / 100 : null; }) }); });
+      subSel.forEach(function(n){ var arr = S.motivos[n]; if(!arr) return; if(types) types[n] = tp;
         out.push({ label: n, format:'percent', axis:'pct', rsMotivo:true, rsColor: mot.cores[n] || '#64748B',
           data: labels.map(function(L){ var i = S.labels.indexOf(L); return i > -1 ? arr[i] : null; }) }); });
     } else out.push(ds);
