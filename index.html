@@ -7554,7 +7554,7 @@ function blockHasSlideContent(block){
 function applyRealDataOverrides(){
   const R = activeRealData();
   if(!R) return;
-  if(R.source === 'rs'){ rsApplyOverrides(R); return; }
+  if(R.source === 'rs'){ rsApplyOverrides(R); rsSyncAllKpiEdits(); return; } // RappiStage 191: reaplica valor/variação editados
   function findItem(blockId, itemId){
     const block = state.blocks.find(b => b.id === blockId);
     if(!block) return null;
@@ -10212,7 +10212,7 @@ function renderInteractiveChartInto(wrap, item, opts){
          nativos do gráfico + todos os demais KPIs do bloco de KPIs Principais vinculado (semanais).
          No modo Mensal (MTD/MoM): qualquer KPI numérico do mesmo bloco, comparado mês a mês. No
          modo Trimestral (QoQ): comparado trimestre a trimestre. */
-      function recomputeDatasets(){ rsRecomputeBase(); rsApplyDataEdits(item); } // RappiStage 190: valores editados pelo AGM por cima da base
+      function recomputeDatasets(){ rsRecomputeBase(); rsApplyDataEdits(item); rsSyncKpiFromEdits(item); } // RappiStage 191: + valor/variação do KPI // RappiStage 190: valores editados pelo AGM por cima da base
       function rsRecomputeBase(){
         if((item.viewMode === 'wtd' || item.viewMode === 'mtdc' || item.viewMode === 'qtdc') && kpiSourceItem){ // RappiStage 103/104: períodos no mesmo corte de dias
           const Rw = activeRealData();
@@ -10684,7 +10684,10 @@ function renderInteractiveChartInto(wrap, item, opts){
         const fill = () => rsDataEditFill(dh, item, () => setTimeout(() => {
           const ae = document.activeElement, fs = ae && ae.classList && ae.classList.contains('rs-dedit-in') && dh.contains(ae) ? [ae.getAttribute('data-s'), ae.getAttribute('data-p')] : null;
           recomputeDatasets(); regenerate();
-          if(fs){ const nx = [...wrap.querySelectorAll('[data-rs-dedit] .rs-dedit-in')].find(x => x.getAttribute('data-s') === fs[0] && x.getAttribute('data-p') === fs[1]); if(nx){ nx.focus(); nx.select(); } }
+          { const kv = wrap.querySelector('.chart-kpi-value-input'), kd = wrap.querySelector('.chart-kpi-delta-input'), ks = wrap.querySelector('.chart-kpi-dir-select'); // RappiStage 191
+            if(kv) kv.value = item.kpiValue || ''; if(kd){ kd.value = item.kpiDelta || ''; kd.className = 'chart-kpi-delta-input ' + resolveKpiDir(item.label, item.kpiDelta, item.kpiDir); } if(ks && item.kpiDir) ks.value = item.kpiDir; }
+          if(item._rsKpiChanged && typeof renderBlocks === 'function') renderBlocks();
+          if(fs){ const nx = [...document.querySelectorAll('[data-rs-dedit] .rs-dedit-in')].find(x => x.offsetParent && x.getAttribute('data-s') === fs[0] && x.getAttribute('data-p') === fs[1]); if(nx){ nx.focus(); nx.select(); } }
         }, 0));
         det.addEventListener('toggle', () => { item._rsEditOpen = det.open; if(det.open) fill(); });
         if(det.open) fill();
@@ -18930,10 +18933,65 @@ function rsApplyDataEdits(item){
   const labs = item.labels || [];
   item.datasets = item.datasets.map(ds => {
     const e = ed[ds.label]; if(!e) return ds;
-    const orig = (ds.data || []).slice(), data = orig.slice(); let hit = false;
+    const cur = (ds.data || []).slice();
+    const same = Array.isArray(ds.rsOrig) && ds.rsOrig.length === cur.length && cur.every((v, i) => Object.prototype.hasOwnProperty.call(e, labs[i]) || v === ds.rsOrig[i]); // RappiStage 191: já editado (não perde o valor da base)
+    const orig = same ? ds.rsOrig.slice() : cur, data = orig.slice(); let hit = false;
     labs.forEach((l, i) => { if(Object.prototype.hasOwnProperty.call(e, l)){ data[i] = e[l]; hit = true; } });
     return hit ? Object.assign({}, ds, { data, rsOrig: orig }) : ds;
   });
+}
+/* RappiStage 191: editar o ponto do período atual (último) ou do anterior (penúltimo) recalcula o valor e a
+   variação do KPI — no cabeçalho do gráfico e no card do KPI (configuração e apresentação). Sem edição, volta ao da base. */
+function rsKpiFromEdits(base, ds, labs, e){
+  if(!base || !ds || !e || labs.length < 1) return null;
+  const n = labs.length, lc = labs[n - 1], lp = labs[n - 2], has = l => l !== undefined && Object.prototype.hasOwnProperty.call(e, l);
+  if(!has(lc) && !has(lp)) return null;
+  const bv = String(base.value == null ? '' : base.value).trim();
+  if(/^(🔍|Ver\s)/.test(bv)) return null;
+  const orig = ds.rsOrig || ds.data || [];
+  const cur = has(lc) ? e[lc] : parseSortValue(bv), prev = has(lp) ? e[lp] : orig[n - 2];
+  if(cur === null || cur === undefined || !isFinite(cur)) return null;
+  const isPct = ds.format === 'percent' || ds.axis === 'pct' || /%\s*$/.test(bv);
+  const isMin = !isPct && (/min\s*$/.test(bv) || ds.format === 'minutes');
+  const isCur = !isPct && !isMin && (ds.format === 'currency' || /R\$/.test(bv));
+  const dm = bv.match(/,(\d+)/), dec = dm ? dm[1].length : (isPct ? 2 : isMin ? 1 : 0);
+  const value = isPct ? rsPct(cur, dec) : isMin ? rsNf(cur, dec, dec) + ' min' : isCur ? 'R$ ' + rsNf(cur, dec, dec) : rsNf(cur, dec, dec);
+  const okPrev = prev !== null && prev !== undefined && isFinite(prev);
+  const m = String(base.delta == null ? '' : base.delta).match(/^\s*[+\-−]?\s*[\d.,]+\s*(%|p\.p\.|min)?(.*)$/);
+  const delta = !okPrev ? '—' : (isPct ? rsDPP(cur, prev) : isMin ? rsSigned(cur - prev, 1, ' min') : rsDPct(cur, prev)) + (m ? m[2] : '');
+  return { value, delta, dir: okPrev ? rsDir(cur, prev) : 'flat' };
+}
+function rsSyncKpiFromEdits(item){
+  if(!item || !item.datasets) return false;
+  let changed = false;
+  const ed = item.rsDataEdits || {}, labs = item.labels || [], key = String(item.id || '');
+  if(item.kpiValue !== undefined){ // cabeçalho do próprio gráfico (valor + variação)
+    if(!item.rsKpiBase || item.kpiValue !== item.rsKpiSet) item.rsKpiBase = { value: item.kpiValue, delta: item.kpiDelta, dir: item.kpiDir };
+    const ds = item.datasets[0], r = ds ? rsKpiFromEdits(item.rsKpiBase, ds, labs, ed[ds.label]) : null, v = r || item.rsKpiBase;
+    item.kpiValue = v.value; item.kpiDelta = v.delta; item.kpiDir = v.dir;
+    if(r) item.rsKpiSet = item.kpiValue; else { delete item.rsKpiBase; delete item.rsKpiSet; }
+  }
+  (state.blocks || []).forEach(b => (b.items || []).forEach(g => { // cards do KPI com o mesmo nome da série
+    if(g.kind !== 'kpi-grid') return;
+    (g.data || []).forEach(k => {
+      if(!k || !k.label) return;
+      const ds = item.datasets.find(d => rsSerieKey(d.label) === rsSerieKey(k.label)); if(!ds) return;
+      if(!ed[ds.label] && k.rsKpiBy !== key) return;
+      if(!k.rsKpiBase || k.value !== k.rsKpiSet) k.rsKpiBase = { value: k.value, delta: k.delta, dir: k.dir };
+      const r = rsKpiFromEdits(k.rsKpiBase, ds, labs, ed[ds.label]), v = r || k.rsKpiBase;
+      if(k.value !== v.value || k.delta !== v.delta || k.dir !== v.dir) changed = true;
+      k.value = v.value; k.delta = v.delta; k.dir = v.dir;
+      if(r){ k.rsKpiSet = k.value; k.rsKpiBy = key; } else { delete k.rsKpiBase; delete k.rsKpiSet; delete k.rsKpiBy; }
+    });
+  }));
+  item._rsKpiChanged = changed;
+  return changed;
+}
+function rsSyncAllKpiEdits(){
+  try{
+    const items = (state.blocks || []).flatMap(b => b.items || []).filter(i => i && i.kind === 'chart').concat(Object.values(state.autoDrilldownCharts || {}));
+    items.filter(i => i && (i.rsDataEdits || i.rsKpiBase)).forEach(i => { rsApplyDataEdits(i); rsSyncKpiFromEdits(i); });
+  }catch(err){ console.warn('[RappiStage] KPIs com dados editados', err); }
 }
 function rsDataEditsPos(item){
   const ed = item && item.rsDataEdits; if(!ed) return null;
