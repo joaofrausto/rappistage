@@ -2250,6 +2250,25 @@ table.dd-show-motivo .dd-optional-col{display:table-cell;}
 /* --- Destrinchamento: ordenação --- */
 .dd-sortable{ cursor:pointer; user-select:none; }
 .dd-sortable:hover{ color:var(--rappi-orange-2); }
+/* RappiStage 190: editar dados do gráfico */
+.rs-dedit{margin:10px 0 0;border:1px solid #EFE6E0;border-radius:10px;background:#FFFCFA;}
+.rs-dedit > summary{cursor:pointer;padding:8px 12px;font-size:12.5px;font-weight:800;color:#5E5652;list-style:none;}
+.rs-dedit > summary::-webkit-details-marker{display:none;}
+.rs-dedit[open] > summary{border-bottom:1px solid #EFE6E0;}
+.rs-dedit-n{margin-left:6px;padding:1px 8px;border-radius:99px;background:#FFE7DC;color:#E8501B;font-size:11px;}
+.rs-dedit-body{padding:8px 12px 12px;}
+.rs-dedit-hint{font-size:11.5px;color:#837A76;margin-bottom:8px;}
+.rs-dedit-scroll{overflow-x:auto;max-height:340px;overflow-y:auto;}
+.rs-dedit-t{border-collapse:collapse;font-size:12px;}
+.rs-dedit-t th{position:sticky;top:0;background:#FFF4EE;color:#5E5652;font-weight:700;padding:5px 6px;white-space:nowrap;text-align:center;}
+.rs-dedit-t td{padding:3px 4px;border-top:1px solid #F3ECE7;}
+.rs-dedit-k{white-space:nowrap;font-weight:700;color:#3B3432;padding-right:10px !important;}
+.rs-dedit-u{font-weight:400;color:#A39A95;font-size:11px;}
+.rs-dedit-in{width:92px;padding:4px 6px;border:1px solid #E5E0DC;border-radius:6px;font-size:12px;text-align:right;background:#fff;}
+.rs-dedit-in:focus{outline:none;border-color:#FF7A4D;box-shadow:0 0 0 2px rgba(255,122,77,.15);}
+.rs-dedit-in.edited{border-color:#FF7A4D;background:#FFF1EA;color:#C2410C;font-weight:700;}
+.rs-dedit-in.bad{border-color:#DC2626;background:#FEF2F2;}
+.rs-dedit-reset{margin-top:8px;}
 .dd-sort-arrow{ font-size:10px; }
 .dd-comment-toggle{ display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; margin-bottom:10px; }
 .dd-table-compare td:last-child{ color:var(--rappi-orange-2); }
@@ -2583,12 +2602,9 @@ body:not([data-screen="screen-setup"]) .admin-fab{display:none !important;}
    A CADA MUDANÇA NA QUERY: troque a VERSAO (data de hoje) e reescreva a lista abaixo
    (o que mudou, em linguagem de AGM, 1 item por linha começando com "- ").
    Depois rode: python _work/embutir_query.py   (gera a próxima RappiStage_NNN.html + index.html)
-   VERSAO: 13/11/2026
-   - % Cancelamento e motivos: agora trazem os níveis Partner, UX, User, Tech e Other (sem RT), inclusive por loja — o AGM escolhe na plataforma quais categorias e subcategorias entram no %, nos gráficos e nos Motivos Ofensores.
-   - MKD: categorias e produtos com maior % de markdown (com o período anterior) e unidades vendidas com e sem markdown.
-   - Found Rate e Defect: principais produtos e categorias no detalhamento.
-   - Tráfego: cidade de cada loja (tráfego por cidade).
-   - YTD de todas as marcas soma todas as lojas da marca em 2025 e 2026 (inclusive Turbo e lojas que saíram da carteira).
+   VERSAO: 04/12/2026
+   - Top Sellers: agora vêm os 20 maiores produtos em Total Price, os 20 maiores em Unidades e os 20 maiores em Pedidos — o AGM escolhe na plataforma por qual critério o ranking é montado.
+   - Top Sellers: unidades e pedidos do mesmo produto no período anterior (variação por unidades e por pedidos).
 */
 /* =====================================================================================
    RappiStage — QUERY ÚNICA (1 arquivo para subir na plataforma)
@@ -2643,7 +2659,7 @@ body:not([data-screen="screen-setup"]) .admin-fab{display:none !important;}
                                 data = dia do defeito, physical_id = loja, metrica = motivo | detalhe | canal | produtos | comentario
                                 (texto na coluna "loja") | valor_tp (TOTAL PRICE dos produtos do pedido, coluna "valor")
      stockout_resumo (v86) → item 'pedidos': cancelados_stockout, com_item_marcado, com_itens (cobertura da análise por produto);
-     produto/maker → total_price, total_price_anterior; busca → buscas_anterior; motivo_cancelamento → pedidos_anterior:
+     produto/maker → total_price, total_price_anterior (produto, v190: + unidades_anterior, pedidos_anterior); busca → buscas_anterior; motivo_cancelamento → pedidos_anterior:
        valor do MESMO item no período anterior, mesmo fora do top (0 = não vendeu/não apareceu;
        vazio = período anterior antes de DT_INI).
      mecanica → dias_ativos (dias com consumo; burn rate = budget_consumido / dias_ativos).
@@ -3012,12 +3028,18 @@ PROD_ALL AS (   -- todos os produtos por período (base do top e do "anterior")
     FROM PROD_ID X LEFT JOIN CAT C ON C.PRODUCT_ID = X.PRODUCT_ID CROSS JOIN GR G
     GROUP BY 1, 2, 3, 4, 5
 ),
-PROD_TOP AS (   -- top 20 produtos por GMV de item
-    SELECT * FROM PROD_ALL WHERE P >= $DT_INI
-    QUALIFY ROW_NUMBER() OVER (PARTITION BY GR, P, AGM, MARCA ORDER BY GMV DESC, CHAVE) <= 20
+PROD_TOP AS (   -- v190: top 20 por Total Price ∪ top 20 por Unidades ∪ top 20 por Pedidos (a plataforma escolhe o critério)
+    SELECT * FROM (
+        SELECT A.*, ROW_NUMBER() OVER (PARTITION BY GR, P, AGM, MARCA ORDER BY GMV DESC, CHAVE) AS R_GMV,
+                    ROW_NUMBER() OVER (PARTITION BY GR, P, AGM, MARCA ORDER BY UN DESC, CHAVE)  AS R_UN,
+                    ROW_NUMBER() OVER (PARTITION BY GR, P, AGM, MARCA ORDER BY PED DESC, CHAVE) AS R_PED
+        FROM PROD_ALL A WHERE P >= $DT_INI)
+    WHERE R_GMV <= 20 OR R_UN <= 20 OR R_PED <= 20
 ),
 PROD_PER AS (
-    SELECT T.*, IFF(CASE REPLACE(T.GR, '_td', '') WHEN 'semana' THEN DATEADD(WEEK, -1, T.P) WHEN 'mes' THEN DATEADD(MONTH, -1, T.P) ELSE DATEADD(MONTH, -3, T.P) END >= $DT_INI, COALESCE(A.GMV, 0), NULL) AS GMV_ANT
+    SELECT T.*, IFF(CASE REPLACE(T.GR, '_td', '') WHEN 'semana' THEN DATEADD(WEEK, -1, T.P) WHEN 'mes' THEN DATEADD(MONTH, -1, T.P) ELSE DATEADD(MONTH, -3, T.P) END >= $DT_INI, COALESCE(A.GMV, 0), NULL) AS GMV_ANT,
+           IFF(CASE REPLACE(T.GR, '_td', '') WHEN 'semana' THEN DATEADD(WEEK, -1, T.P) WHEN 'mes' THEN DATEADD(MONTH, -1, T.P) ELSE DATEADD(MONTH, -3, T.P) END >= $DT_INI, COALESCE(A.UN, 0), NULL) AS UN_ANT,   -- v190
+           IFF(CASE REPLACE(T.GR, '_td', '') WHEN 'semana' THEN DATEADD(WEEK, -1, T.P) WHEN 'mes' THEN DATEADD(MONTH, -1, T.P) ELSE DATEADD(MONTH, -3, T.P) END >= $DT_INI, COALESCE(A.PED, 0), NULL) AS PED_ANT  -- v190
     FROM PROD_TOP T
     LEFT JOIN PROD_ALL A ON A.GR = T.GR AND A.AGM = T.AGM AND A.MARCA = T.MARCA AND A.CHAVE = T.CHAVE
                       AND A.P = CASE REPLACE(T.GR, '_td', '') WHEN 'semana' THEN DATEADD(WEEK, -1, T.P) WHEN 'mes' THEN DATEADD(MONTH, -1, T.P) ELSE DATEADD(MONTH, -3, T.P) END
@@ -3526,6 +3548,8 @@ RANKING AS (
     UNION ALL SELECT GR, P, AGM, MARCA, 'produto', COALESCE(EAN, 'sem EAN') || ' | ' || COALESCE(NOME, CHAVE), 'unidades', UN, NULL FROM PROD_PER
     UNION ALL SELECT GR, P, AGM, MARCA, 'produto', COALESCE(EAN, 'sem EAN') || ' | ' || COALESCE(NOME, CHAVE), 'pedidos', PED, NULL FROM PROD_PER
     UNION ALL SELECT GR, P, AGM, MARCA, 'produto', COALESCE(EAN, 'sem EAN') || ' | ' || COALESCE(NOME, CHAVE), 'total_price_anterior', GMV_ANT, NULL FROM PROD_PER
+    UNION ALL SELECT GR, P, AGM, MARCA, 'produto', COALESCE(EAN, 'sem EAN') || ' | ' || COALESCE(NOME, CHAVE), 'unidades_anterior', UN_ANT, NULL FROM PROD_PER
+    UNION ALL SELECT GR, P, AGM, MARCA, 'produto', COALESCE(EAN, 'sem EAN') || ' | ' || COALESCE(NOME, CHAVE), 'pedidos_anterior', PED_ANT, NULL FROM PROD_PER
     UNION ALL SELECT GR, P, AGM, MARCA, 'maker', MAKER, 'total_price', GMV, NULL FROM MAKER_PER
     UNION ALL SELECT GR, P, AGM, MARCA, 'maker', MAKER, 'total_price_anterior', GMV_ANT, NULL FROM MAKER_PER
     UNION ALL SELECT GR, P, AGM, MARCA, 'motivo_cancelamento', ITEM, 'pedidos', N, NULL FROM CANCEL_PER
@@ -10188,7 +10212,8 @@ function renderInteractiveChartInto(wrap, item, opts){
          nativos do gráfico + todos os demais KPIs do bloco de KPIs Principais vinculado (semanais).
          No modo Mensal (MTD/MoM): qualquer KPI numérico do mesmo bloco, comparado mês a mês. No
          modo Trimestral (QoQ): comparado trimestre a trimestre. */
-      function recomputeDatasets(){
+      function recomputeDatasets(){ rsRecomputeBase(); rsApplyDataEdits(item); } // RappiStage 190: valores editados pelo AGM por cima da base
+      function rsRecomputeBase(){
         if((item.viewMode === 'wtd' || item.viewMode === 'mtdc' || item.viewMode === 'qtdc') && kpiSourceItem){ // RappiStage 103/104: períodos no mesmo corte de dias
           const Rw = activeRealData();
           item.labels = (Rw && Rw.source === 'rs' && Rw.S && Rw.S[rsCutKey]) ? Rw.S[rsCutKey].labels.slice() : weeklyChartLabelsFromPeriod();
@@ -10361,6 +10386,7 @@ function renderInteractiveChartInto(wrap, item, opts){
             <div class="chart-callouts-layer" data-callouts></div>
           </div>
           <div class="chart-day-comments hidden" data-day-comments></div>
+          <div data-rs-dedit>${rsDataEditHtml(item)}</div>
           <div style="margin-top:10px;" class="chart-actions-row">
             <button class="btn btn-chip gen-chart-btn" style="display:none">${wasGenerated ? '🔄 Atualizar Gráfico' : '📊 Gerar Gráfico'}</button>
             ${opts.allowFullscreen ? `<button type="button" class="btn btn-chip chart-fullscreen-btn" title="Expandir gráfico em tela cheia">⛶ Tela cheia</button>` : ''}
@@ -10408,6 +10434,7 @@ function renderInteractiveChartInto(wrap, item, opts){
           });
         });
         wrap.querySelector('.gen-chart-btn').addEventListener('click', regenerate);
+        rsBindDataEdit(); // RappiStage 190
         const fullscreenBtn = wrap.querySelector('.chart-fullscreen-btn');
         if(fullscreenBtn) fullscreenBtn.addEventListener('click', () => openChartFullscreen(item));
         /* "💬 Adicionar comentário" arma o PRÓXIMO clique no gráfico (único ou num mini-gráfico
@@ -10651,6 +10678,17 @@ function renderInteractiveChartInto(wrap, item, opts){
         });
       }
 
+      function rsBindDataEdit(){ // RappiStage 190
+        const dh = wrap.querySelector('[data-rs-dedit]'); if(!dh) return;
+        const det = dh.querySelector('details'); if(!det) return;
+        const fill = () => rsDataEditFill(dh, item, () => setTimeout(() => {
+          const ae = document.activeElement, fs = ae && ae.classList && ae.classList.contains('rs-dedit-in') && dh.contains(ae) ? [ae.getAttribute('data-s'), ae.getAttribute('data-p')] : null;
+          recomputeDatasets(); regenerate();
+          if(fs){ const nx = [...wrap.querySelectorAll('[data-rs-dedit] .rs-dedit-in')].find(x => x.getAttribute('data-s') === fs[0] && x.getAttribute('data-p') === fs[1]); if(nx){ nx.focus(); nx.select(); } }
+        }, 0));
+        det.addEventListener('toggle', () => { item._rsEditOpen = det.open; if(det.open) fill(); });
+        if(det.open) fill();
+      }
       function regenerate(){
         item._chartGenerated = true;
         wrap.querySelector('[data-placeholder]').classList.add('hidden');
@@ -10682,6 +10720,7 @@ function renderInteractiveChartInto(wrap, item, opts){
           }
         }
         wrap.querySelector('.gen-chart-btn').textContent = '🔄 Atualizar Gráfico';
+        { const dh = wrap.querySelector('[data-rs-dedit]'); if(dh){ dh.innerHTML = rsDataEditHtml(item); rsBindDataEdit(); } } // RappiStage 190
         renderDayComments();
         renderCallouts();
       }
@@ -14544,7 +14583,11 @@ function exportDrilldownChartConfig(kpiLabel){
   try{
     const item = getOrBuildDrilldownChartItem(kpiLabel);
     if(!item) return null;
-    if(item.rsToDate) return null; // série própria (mesmo corte) exportada à parte — ver virtual-todate-*
+    if(item.rsToDate){ // série própria (mesmo corte) exportada à parte — ver virtual-todate-*
+      if(!item.rsDataEdits) return null; // RappiStage 190: só leva os valores editados
+      if(!item.datasets || !item.datasets.length) renderInteractiveChartInto(document.createElement('div'), item, { allowFullscreen:true, dataOnly:true });
+      return { labels: [], dataEdits: deepClone(item.rsDataEdits), dataEditsPos: rsDataEditsPos(item) };
+    }
     if(!item.mbAllKpis) renderInteractiveChartInto(document.createElement('div'), item, { allowFullscreen:true, dataOnly:true });
     const sel = item.seriesSelected || {};
     const periods = (item.baseLabels && item.weeksSelected && item.weeksSelected.length === item.baseLabels.length && item.weeksSelected.some(v => !v))
@@ -14561,6 +14604,7 @@ function exportDrilldownChartConfig(kpiLabel){
       seriesChartType: Object.assign({}, item.seriesChartType || {}),
       hideDelta: Object.assign({}, item.seriesHideDelta || {}), // RappiStage 105
       motivoSel: (item.rsMotivoSel || []).slice(), // RappiStage 188: motivos/total escolhidos pelo AGM
+      dataEdits: item.rsDataEdits ? deepClone(item.rsDataEdits) : null, dataEditsPos: rsDataEditsPos(item), // RappiStage 190
       callouts: (item.chartCallouts || []).map(c => ({ id: c.id, xPct: c.xPct, yPct: c.yPct, ax: c.ax, ay: c.ay, text: c.text, chartKey: c.chartKey || 'combined' })), // RappiStage 143
     };
   } finally {
@@ -15912,6 +15956,7 @@ function buildDraftRecord(extra){
     autoDrilldownCharts: deepClone(state.autoDrilldownCharts || {}),
     rsYtdCfg: deepClone(state.rsYtdCfg || {}), // RappiStage 165
     rsCancCats: state.rsCancCats ? state.rsCancCats.slice() : null, // RappiStage 173
+    rsTsBy: state.rsTsBy || null, // RappiStage 190
     rsCancSubOff: deepClone(state.rsCancSubOff || {}), rsSecOff: deepClone(state.rsSecOff || {}), // RappiStage 176: modo/KPIs/projeção do painel YTD + projeção editada
     importedData: state.importedData ? deepClone(state.importedData) : null,
   }, extra || {});
@@ -16118,6 +16163,7 @@ function restoreDraftFromRecord(draft){
   state.autoDrilldownCharts = draft.autoDrilldownCharts ? deepClone(draft.autoDrilldownCharts) : {};
   state.rsYtdCfg = draft.rsYtdCfg ? deepClone(draft.rsYtdCfg) : {}; // RappiStage 165
   state.rsCancCats = draft.rsCancCats ? draft.rsCancCats.slice() : null; // RappiStage 173
+  state.rsTsBy = draft.rsTsBy || null; // RappiStage 190
   state.rsCancSubOff = draft.rsCancSubOff ? deepClone(draft.rsCancSubOff) : {}; state.rsSecOff = draft.rsSecOff ? deepClone(draft.rsSecOff) : {}; // RappiStage 176
   state.importedData = draft.importedData ? deepClone(draft.importedData) : null;
   /* RappiStage 149: traz as melhorias da versão atual + refaz os números com a base carregada */
@@ -17772,7 +17818,9 @@ function rsBuildDataset(B, base, type, periodValue, brand){
   const weekly = type === 'weekly';
   const aCurRaw = rsSumBrand(B, cur.start, cur.end);
   const mCur = rsMetrics(aCurRaw);
-  const vendasTP = aCurRaw[RS_F[base.hasTotalPrice ? 'faturamento_total_price' : 'gmv']] || 0; // base do share dos produtos
+  const aRkRaw = (partial && !tdOk) ? rsSumBrand(B, curRk.start, curRk.end) : aCurRaw; // RappiStage 190: share no MESMO período do ranking (antes: período atual em andamento)
+  const vendasTP = aRkRaw[RS_F[base.hasTotalPrice ? 'faturamento_total_price' : 'gmv']] || 0; // base do share dos produtos
+  const unidadesRk = aRkRaw[RS_F.itens_entregues] || 0, pedidosRk = aRkRaw[RS_F.pedidos] || 0;
   const mPrev = rsMetrics(rsSumBrand(B, prev.start, prev.end));
   const mL4 = (weekly && !partial) ? rsMetrics(rsSumBrand(B, cur.start - 28, cur.start)) : null; // semana parcial: sem L4W (não comparável)
   const pedRk = (partial && !tdOk) ? rsMetrics(rsSumBrand(B, curRk.start, curRk.end)).pedidos : mCur.pedidos, pedPrevRk = (partial && !tdOk) ? rsMetrics(rsSumBrand(B, prevRk.start, prevRk.end)).pedidos : mPrev.pedidos;
@@ -17838,7 +17886,7 @@ function rsBuildDataset(B, base, type, periodValue, brand){
   /* Rankings do período (granularidade da reunião). */
   const produtos = rsPivot(rsRank(B, type, curRk, 'produto')).map(x => {
     const i = x.item.indexOf(' | ');
-    return { ean: i > -1 ? x.item.slice(0, i) : '', nome: i > -1 ? x.item.slice(i + 3) : x.item, gmv: rsPick(x, 'total_price', 'gmv'), unidades:x.unidades === undefined ? null : x.unidades, pedidos:x.pedidos === undefined ? null : x.pedidos, gmvAnt: rsPick(x, 'total_price_anterior', 'gmv_anterior') };
+    return { ean: i > -1 ? x.item.slice(0, i) : '', nome: i > -1 ? x.item.slice(i + 3) : x.item, gmv: rsPick(x, 'total_price', 'gmv'), unidades:x.unidades === undefined ? null : x.unidades, pedidos:x.pedidos === undefined ? null : x.pedidos, gmvAnt: rsPick(x, 'total_price_anterior', 'gmv_anterior'), unAnt: x.unidades_anterior, pedAnt: x.pedidos_anterior }; // RappiStage 190: undefined = CSV antigo
   }).filter(p => !/^\s*no[-_ ]?ean\s*$/i.test(p.ean || '')) // RappiStage 153: NO-EAN junta produtos diferentes num só — fora do Top Sellers
     .sort((a, b) => (b.gmv || 0) - (a.gmv || 0));
   const makers = rsPivot(rsRank(B, type, curRk, 'maker')).map(x => ({ nome:x.item, gmv: rsPick(x, 'total_price', 'gmv'), gmvAnt: rsPick(x, 'total_price_anterior', 'gmv_anterior') })).sort((a, b) => (b.gmv || 0) - (a.gmv || 0));
@@ -18006,7 +18054,7 @@ function rsBuildDataset(B, base, type, periodValue, brand){
     period: { start:cur.start, end:cur.end, prevStart:prev.start, prevEnd:prev.end, currentLabel: rsPeriodLong(type, cur) + (partial ? ' — em andamento' : ''), previousLabel: rsPeriodLong(type, prev) + (partial ? ' (mesmo nº de dias)' : ''), shortLabel: rsPeriodLabel(type, cur), prevShortLabel: rsPeriodLabel(type, prev), fallback,
       partial, rkFb: partial && !tdOk, td: tdOk, rankLabel: rsPeriodLong(type, curRk), rankPrevLabel: rsPeriodLong(type, prevRk) }, // RappiStage 101 / 117 (rkFb = fallback p/ período fechado)
     m: { cur:mCur, prev:mPrev, l4w:mL4 }, users, usersPrev, S, conv10, convTdDias, tipos, lojas,
-    lojasComVenda: comp.length, vendasTP, toDate, meta, produtos, makers,
+    lojasComVenda: comp.length, vendasTP, unidadesRk, pedidosRk, toDate, meta, produtos, makers,
     mkdProd, mkdCat, mkdRes, mkdResAnt, foundProd, foundCat, defProd, defCat, lojaCidade, motivosAllRaw: mcAllRaw, // RappiStage 170/176
     motivosCanc: mc, motivosCancTotal: mcTot, motivosCancLoja, hasMotivoLoja: !!base.hasMotivoLoja, stockoutProdutos, stockoutCanc, hasVitrine: !!base.hasVitrine, defPedidos, hasDefPed: !!B.defPed, hasStockoutProd: !!base.hasStockoutProd, motivosDefeito: md, buscas, buscasTotal,
     mecanicas, mecanicasPrev, invest, investPrev, fatInvest, demografia,
@@ -18211,7 +18259,7 @@ function rsKpi(D, label, origValue){
   if(/^QoY$/i.test(L)){ const s = D.S[D.meetingType].yoy; const x = s[s.length - 1]; return { value: rsNull(x) ? '—' : rsSigned(x, 1, '%'), delta: rsNull(x) ? 'sem o mesmo trimestre do ano anterior na base' : 'vs mesmo trimestre ano passado', dir: rsNull(x) ? 'flat' : (x > 0 ? 'up' : 'down') }; }
   if(/^Top Sellers/i.test(L)){
     if(isLink) return null;
-    return { value: D.produtos.length ? D.produtos.slice(0, 3).map(x => x.nome).join(' · ') : '—', delta:'—', dir:'flat' };
+    return { value: D.produtos.length ? rsTsTop(D).slice(0, 3).map(x => x.nome).join(' · ') : '—', delta:'—', dir:'flat' }; // RappiStage 190
   }
   if(/^Usuários Únicos/i.test(L)) return out(rsInt(u.ativos), rsDPct(u.ativos, u.ativosPrev), u.ativos, u.ativosPrev); // RappiStage 169
   if(/^Novos Usuários/i.test(L)) return out(rsInt(u.novos), rsDPct(u.novos, u.novosPrev), u.novos, u.novosPrev);
@@ -18864,6 +18912,71 @@ document.addEventListener('change', e => {
   if(typeof renderBlocks === 'function') renderBlocks();
   const lab = cb.getAttribute('data-label'); if(lab && typeof openDrilldown === 'function') rsDdReopen(lab); // RappiStage 186
 });
+/* RappiStage 190: Top Sellers — critério do ranking (Total Price / Unidades / Pedidos), escolhido só na configuração. */
+function rsTsByNow(){ return (typeof state !== 'undefined' && state.rsTsBy) || 'gmv'; }
+function rsTsVal(p, by){ return by === 'unidades' ? p.unidades : by === 'pedidos' ? p.pedidos : p.gmv; }
+function rsTsTop(D, by){ by = by || rsTsByNow(); return (D.produtos || []).slice().sort((a, b) => ((rsTsVal(b, by) || 0) - (rsTsVal(a, by) || 0)) || ((b.gmv || 0) - (a.gmv || 0))).slice(0, 20); }
+function rsTsBy(k, el){
+  state.rsTsBy = k === 'gmv' ? null : k;
+  try{ applyRealDataOverrides(); }catch(err){ console.warn('[RappiStage] top sellers', err); }
+  if(typeof renderBlocks === 'function') renderBlocks();
+  const lab = el && el.getAttribute && el.getAttribute('data-label'); if(lab && typeof openDrilldown === 'function') rsDdReopen(lab);
+}
+/* RappiStage 190: dados dos gráficos editáveis na configuração do AGM (vale para o gráfico e para a apresentação). */
+function rsNumParse(v){ let t = String(v == null ? '' : v).trim().replace(/[R$%\s]/g, ''); if(!t) return null; if(t.indexOf(',') > -1) t = t.replace(/\./g, '').replace(',', '.'); const n = Number(t); return isFinite(n) ? n : NaN; }
+function rsNumShow(v){ if(v === null || v === undefined || v === '' || !isFinite(v)) return ''; return String(Math.round(Number(v) * 100) / 100).replace('.', ','); }
+function rsApplyDataEdits(item){
+  const ed = item && item.rsDataEdits; if(!ed || !item.datasets) return;
+  const labs = item.labels || [];
+  item.datasets = item.datasets.map(ds => {
+    const e = ed[ds.label]; if(!e) return ds;
+    const orig = (ds.data || []).slice(), data = orig.slice(); let hit = false;
+    labs.forEach((l, i) => { if(Object.prototype.hasOwnProperty.call(e, l)){ data[i] = e[l]; hit = true; } });
+    return hit ? Object.assign({}, ds, { data, rsOrig: orig }) : ds;
+  });
+}
+function rsDataEditsPos(item){
+  const ed = item && item.rsDataEdits; if(!ed) return null;
+  const labs = item.labels || [], out = {};
+  Object.keys(ed).forEach(sr => { out[sr] = {}; Object.keys(ed[sr]).forEach(p => { const i = labs.indexOf(p); if(i > -1) out[sr][String(labs.length - 1 - i)] = ed[sr][p]; }); });
+  return out;
+}
+function rsDataEditCount(item){ const ed = (item && item.rsDataEdits) || {}; return Object.keys(ed).reduce((n, k) => n + Object.keys(ed[k] || {}).length, 0); }
+function rsDataEditHtml(item){
+  const n = rsDataEditCount(item);
+  return '<details class="rs-dedit"' + (item._rsEditOpen ? ' open' : '') + '><summary>✏️ Editar dados do gráfico' + (n ? ' <span class="rs-dedit-n">' + n + (n > 1 ? ' valores editados' : ' valor editado') + '</span>' : '') + '</summary><div class="rs-dedit-body"></div></details>';
+}
+function rsDataEditFill(holder, item, onChange){
+  const body = holder.querySelector('.rs-dedit-body'); if(!body) return;
+  const labs = item.labels || [], sel = item.seriesSelected || {}, ed = item.rsDataEdits || {};
+  const dss = (item.datasets || []).filter(ds => sel[ds.label] !== false && !ds.rsMotivo);
+  if(!dss.length){ body.innerHTML = '<div class="rs-dedit-hint">Marque ao menos um KPI no gráfico para editar os valores.</div>'; return; }
+  const unit = ds => ds.format === 'currency' ? 'R$' : (ds.format === 'percent' || ds.axis === 'pct') ? '%' : ds.format === 'minutes' ? 'min' : 'nº';
+  let h = '<div class="rs-dedit-hint">Digite o valor e tecle Enter/Tab: o gráfico e a apresentação passam a usar o número digitado. Laranja = valor editado (passe o mouse para ver o valor da base). Apague o campo para voltar ao valor da base.</div>' +
+    '<div class="rs-dedit-scroll"><table class="rs-dedit-t"><thead><tr><th>KPI</th>' + labs.map(l => '<th>' + escapeHtml(l) + '</th>').join('') + '</tr></thead><tbody>';
+  dss.forEach(ds => {
+    const e = ed[ds.label] || {}, orig = ds.rsOrig || ds.data || [];
+    h += '<tr><td class="rs-dedit-k">' + escapeHtml(typeof rsDisp === 'function' ? rsDisp(ds.label) : ds.label) + ' <span class="rs-dedit-u">(' + unit(ds) + ')</span></td>' + labs.map((l, i) => {
+      const has = Object.prototype.hasOwnProperty.call(e, l);
+      return '<td><input type="text" inputmode="decimal" class="rs-dedit-in' + (has ? ' edited' : '') + '" data-s="' + escapeHtml(ds.label) + '" data-p="' + escapeHtml(l) + '" value="' + rsNumShow((ds.data || [])[i]) + '" title="' + (has ? 'Editado — valor da base: ' + (rsNumShow(orig[i]) || 'vazio') : 'Valor da base') + '"></td>';
+    }).join('') + '</tr>';
+  });
+  h += '</tbody></table></div><button type="button" class="btn btn-chip rs-dedit-reset"' + (rsDataEditCount(item) ? '' : ' disabled') + '>↺ Voltar todos aos valores da base</button>';
+  body.innerHTML = h;
+  body.querySelectorAll('.rs-dedit-in').forEach(inp => inp.addEventListener('change', () => {
+    const sr = inp.getAttribute('data-s'), p = inp.getAttribute('data-p'), i = labs.indexOf(p);
+    const ds = (item.datasets || []).find(d => d.label === sr), orig = ds ? (ds.rsOrig || ds.data || [])[i] : null;
+    const v = rsNumParse(inp.value);
+    if(Number.isNaN(v)){ inp.classList.add('bad'); inp.title = 'Número inválido'; return; }
+    item.rsDataEdits = item.rsDataEdits || {};
+    const e = item.rsDataEdits[sr] = item.rsDataEdits[sr] || {};
+    if(v === null || (orig !== null && orig !== undefined && Math.abs(Number(orig) - v) < 1e-9)) delete e[p]; else e[p] = v;
+    if(!Object.keys(e).length) delete item.rsDataEdits[sr];
+    if(!Object.keys(item.rsDataEdits).length) delete item.rsDataEdits;
+    onChange();
+  }));
+  const rb = body.querySelector('.rs-dedit-reset'); if(rb) rb.addEventListener('click', () => { delete item.rsDataEdits; onChange(); });
+}
 function rsDdReopen(lab){ /* RappiStage 186: reabre a lupa na mesma aba e na mesma rolagem */
   var tab = (typeof currentDrilldownTab !== 'undefined' && currentDrilldownTab) || undefined;
   var root = typeof drilldownModal !== 'undefined' ? drilldownModal : null;
@@ -19080,14 +19193,31 @@ function rsDrilldownHTML(type, kpiLabel){
         return '<div class="dd-sub" style="margin:6px 0;">Tráfego total da marca: <b>' + rsInt(tot) + '</b></div>' + rsStoreTable(D, { id: 'dd-t-trafego-' + bi, col: 'Tráfego', kind: 'pct', n: 3, get: m => (m && m.SST) || null, fmt: v => rsInt(v),
           extra: [{ h: 'Cidade', f: s => escapeHtml((D.lojaCidade || {})[s.pid] || '—') }, { h: 'Share do tráfego', f: s => tot > 0 && s.c ? rsPct((s.c.SST || 0) / tot * 100, 1) : '—' }] }); }) + note;
   }
-  if(type === 'sellers'){
-    return '<h3>🏆 Top Sellers — Nível Produto</h3><div class="dd-sub">Top 20 produtos por vendas (Total Price: preço dos itens) ' + (mt === 'monthly' ? 'no mês ' : mt === 'quarterly' ? 'no trimestre ' : 'na semana ') + escapeHtml(R.period.rkFb ? R.period.rankLabel : R.period.currentLabel) + ' vs ' + escapeHtml(R.period.rkFb ? R.period.rankPrevLabel : R.period.previousLabel) + (R.period.rkFb ? ' (último período fechado — o atual ainda está em andamento)' : '') + '; variação = vendas do mesmo produto contra o período anterior.</div>' +
+  if(type === 'sellers'){ // RappiStage 190: os 3 rankings (Total Price, Unidades, Pedidos) vão prontos; o AGM troca na hora (config e apresentação)
+    const tsBy = rsTsByNow(), TSK = ['gmv', 'unidades', 'pedidos'];
+    const tsNome = { gmv: 'vendas (Total Price: preço dos itens)', unidades: 'unidades vendidas', pedidos: 'número de pedidos com o produto' };
+    const tsShort = { gmv: 'vendas', unidades: 'unidades', pedidos: 'pedidos' };
+    const vis = k => k === tsBy ? '' : ' style="display:none;"';
+    const bSt = on => 'font-size:12px;font-weight:700;padding:5px 12px;border-radius:99px;cursor:pointer;border:1px solid ' + (on ? '#FF7A4D' : '#E5E0DC') + ';background:' + (on ? '#FFF1EA' : '#fff') + ';color:' + (on ? '#C2410C' : '#5E5652') + ';';
+    const tsJs = "var k=this.getAttribute(\'data-k\'),r=this.closest(\'.rs-ts-root\');[].forEach.call(r.querySelectorAll(\'.rs-ts-v\'),function(e){e.style.display=e.getAttribute(\'data-k\')===k?\'\':\'none\';});[].forEach.call(r.querySelectorAll(\'.rs-ts-b\'),function(b){var on=b.getAttribute(\'data-k\')===k;b.style.background=on?\'#FFF1EA\':\'#fff\';b.style.borderColor=on?\'#FF7A4D\':\'#E5E0DC\';b.style.color=on?\'#C2410C\':\'#5E5652\';});if(typeof rsTsBy===\'function\'){rsTsBy(k);}";
+    const tsBtn = (k, t) => '<button type="button" class="rs-ts-b" data-k="' + k + '" onclick="' + tsJs + '" style="' + bSt(tsBy === k) + '">' + t + '</button>';
+    const tsSel = '<div class="rs-ts-by" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 10px;"><b style="font-size:12.5px;color:#5E5652;">Ranking por:</b>' + tsBtn('gmv', 'Vendas (Total Price)') + tsBtn('unidades', 'Unidades') + tsBtn('pedidos', 'Pedidos') + '<span class="rs-cfg-only" style="font-size:11px;color:#837A76;">o critério marcado aqui é o que abre primeiro na apresentação — lá o AGM também pode trocar</span></div>';
+    const per = ' ' + (mt === 'monthly' ? 'no mês ' : mt === 'quarterly' ? 'no trimestre ' : 'na semana ') + escapeHtml(R.period.rkFb ? R.period.rankLabel : R.period.currentLabel) + ' vs ' + escapeHtml(R.period.rkFb ? R.period.rankPrevLabel : R.period.previousLabel) + (R.period.rkFb ? ' (último período fechado — o atual ainda está em andamento)' : '');
+    const sub = TSK.map(k => '<div class="dd-sub rs-ts-v" data-k="' + k + '"' + vis(k) + '>Top 20 produtos por ' + tsNome[k] + per + '; variação = ' + tsShort[k] + ' do mesmo produto contra o período anterior; share = participação no total da marca no período.</div>').join('');
+    return '<div class="rs-ts-root"><h3>🏆 Top Sellers — Nível Produto</h3>' + sub + tsSel +
       rsSections(R, D => {
         if(!D.produtos.length) return '<div class="dd-empty-state">Ranking de produtos indisponível na base importada.</div>';
-        const tot = D.vendasTP || 0;
-        return '<div style="overflow-x:auto;"><table class="dd-table"><thead><tr><th>#</th><th>Produto</th><th>EAN</th><th>Vendas do produto (Total Price)</th><th>Unidades</th><th>Pedidos</th><th>Share %</th><th>Variação</th></tr></thead><tbody>' +
-          D.produtos.slice(0, 20).map((x, i) => '<tr><td>' + (i + 1) + 'º</td><td>' + escapeHtml(x.nome) + '</td><td>' + escapeHtml(x.ean || '—') + '</td><td>' + rsBRL(x.gmv) + '</td><td>' + rsInt(x.unidades) + '</td><td>' + rsInt(x.pedidos) + '</td><td>' + (tot ? rsPct((x.gmv || 0) / tot * 100) : '—') + '</td><td>' + (x.gmvAnt === null ? '—' : (x.gmvAnt === 0 ? 'novo' : rsColorSpan(rsDPct(x.gmv, x.gmvAnt), x.gmv >= x.gmvAnt))) + '</td></tr>').join('') + '</tbody></table></div>';
-      }) + note;
+        const full = D.produtos.length > 20 || D.produtos.some(p => p.unAnt !== undefined);
+        return TSK.map(by => {
+          const ant = p => by === 'unidades' ? p.unAnt : by === 'pedidos' ? p.pedAnt : p.gmvAnt;
+          const tot = by === 'unidades' ? (D.unidadesRk || 0) : by === 'pedidos' ? (D.pedidosRk || 0) : (D.vendasTP || 0);
+          const varCell = p => { const a0 = ant(p), v = rsTsVal(p, by); if(a0 === undefined || a0 === null) return '—'; if(a0 === 0) return 'novo'; return rsColorSpan(rsDPct(v, a0), v >= a0); };
+          const hd = (k, t) => '<th' + (by === k ? ' style="color:#E8501B;"' : '') + '>' + t + (by === k ? ' ▼' : '') + '</th>';
+          const old = (!full && by !== 'gmv') ? '<div class="dd-sub rs-cfg-only" style="color:#B45309;font-weight:700;">⚠️ Este CSV foi gerado com a query antiga, que só traz os 20 maiores em Total Price — o ranking por ' + (by === 'unidades' ? 'Unidades' : 'Pedidos') + ' fica limitado a esses 20 e sem variação. Gere o CSV de novo com a query atual (etapa Gerar CSV) para ter o top 20 real.</div>' : '';
+          return '<div class="rs-ts-v" data-k="' + by + '"' + vis(by) + '>' + old + '<div style="overflow-x:auto;"><table class="dd-table"><thead><tr><th>#</th><th>Produto</th><th>EAN</th>' + hd('gmv', 'Vendas do produto (Total Price)') + hd('unidades', 'Unidades') + hd('pedidos', 'Pedidos') + '<th>' + (by === 'unidades' ? 'Share % (unidades)' : by === 'pedidos' ? '% dos pedidos da marca' : 'Share % (vendas)') + '</th><th>Variação (' + tsShort[by] + ')</th></tr></thead><tbody>' +
+            rsTsTop(D, by).map((x, i) => '<tr><td>' + (i + 1) + 'º</td><td>' + escapeHtml(x.nome) + '</td><td>' + escapeHtml(x.ean || '—') + '</td><td>' + rsBRL(x.gmv) + '</td><td>' + rsInt(x.unidades) + '</td><td>' + rsInt(x.pedidos) + '</td><td>' + (tot ? rsPct((rsTsVal(x, by) || 0) / tot * 100) : '—') + '</td><td>' + varCell(x) + '</td></tr>').join('') + '</tbody></table></div></div>';
+        }).join('');
+      }) + note + '</div>';
   }
   if(type === 'buscas'){
     return '<h3>🔎 Palavras mais buscadas</h3><div class="dd-sub">Top termos buscados na loja da marca ' + (mt === 'monthly' ? 'no mês ' : mt === 'quarterly' ? 'no trimestre ' : 'na semana ') + escapeHtml(R.period.rkFb ? R.period.rankLabel : R.period.currentLabel) + ' vs ' + escapeHtml(R.period.rkFb ? R.period.rankPrevLabel : R.period.previousLabel) + (R.period.rkFb ? ' (último período fechado — o atual ainda está em andamento)' : '') + '; share = buscas do termo ÷ total de buscas do período; variação = buscas do mesmo termo contra o período anterior.</div>' +
@@ -20394,6 +20524,7 @@ function renderItemStatic(item, block){
           initialCallouts: item.chartCallouts || [],
           initialSelectedLabels: (item.datasets || []).filter(ds => (item.seriesSelected || {})[ds.label] !== false).map(ds => ds.label),
           initialSeriesChartType: Object.assign({}, item.seriesChartType || {}),
+          dataEdits: item.rsDataEdits || null, dataEditsPos: rsDataEditsPos(item), // RappiStage 190
           restrict: {
             labels: (item.datasets || []).filter(ds => (item.seriesSelected || {})[ds.label] !== false).map(ds => ds.label),
             periods: (item.baseLabels && item.weeksSelected && item.weeksSelected.some(v => !v)) ? item.baseLabels.filter((l, i) => item.weeksSelected[i]) : null,
@@ -23577,6 +23708,19 @@ function setDdTab(tab){
    panelKey identifica o estado (Modo/Tipo/seleções) de forma independente por painel — cada
    instância (o painel da lupa, e cada gráfico solto de cada slide) guarda a sua. */
 const __chartPanelState__ = {};
+/* RappiStage 190: valores editados pelo AGM na configuração (por período; se o rótulo do período mudar, pela posição a partir do fim). */
+function rsPresEdits(g, ed, pos){
+  var labs = g.labels || [], n = labs.length;
+  return Object.assign({}, g, { series: (g.series || []).map(function(ds){
+    var e = ed ? ed[ds.label] : null, p = pos ? pos[ds.label] : null; if(!e && !p) return ds;
+    var data = (ds.data || []).slice();
+    for(var i = 0; i < n; i++){
+      if(e && Object.prototype.hasOwnProperty.call(e, labs[i])) data[i] = e[labs[i]];
+      else if(p && Object.prototype.hasOwnProperty.call(p, String(n - 1 - i))) data[i] = p[String(n - 1 - i)];
+    }
+    return Object.assign({}, ds, { data: data });
+  }) });
+}
 function mountChartPanel(container, panelKey, label, opts){
   opts = opts || {};
   const showHeading = opts.showHeading !== false;
@@ -23603,6 +23747,15 @@ function mountChartPanel(container, panelKey, label, opts){
      EXPORT_PERIOD_KEY. Antes, este painel sempre usava gridData.weekly independente do tipo de
      reunião, fazendo Monthly/Quarterly mostrarem uma série semanal fabricada e mal rotulada. */
   let activeGridData = (!IS_MULTI_BRAND && gridData) ? (gridData[EXPORT_PERIOD_KEY] || gridData.weekly) : null;
+  if(opts.dataEdits && activeGridData && activeGridData.series) activeGridData = rsPresEdits(activeGridData, opts.dataEdits, opts.dataEditsPos); // RappiStage 190
+  if(opts.dataEdits && IS_MULTI_BRAND && mbByLabel){
+    var rsNb = {};
+    Object.keys(mbByLabel).forEach(function(k){
+      var g = rsPresEdits({ labels: mbLabels, series: mbByLabel[k].map(function(sr){ return Object.assign({}, sr, { label: k + ' · ' + sr.label, rsB: sr.label }); }) }, opts.dataEdits, opts.dataEditsPos);
+      rsNb[k] = g.series.map(function(sr){ return Object.assign({}, sr, { label: sr.rsB }); });
+    });
+    mbByLabel = rsNb;
+  }
   /* Só fica disponível na apresentação o que o AGM SELECIONOU na configuração do gráfico na
      plataforma (opts.restrict: KPIs, marcas e períodos marcados) — os demais nem aparecem. */
   const restrict = opts.restrict || null;
@@ -23912,6 +24065,7 @@ function renderDdChartsTab(label){
     initialType: ddCfg ? ddCfg.type : (isInvestParceiro || isQoqCombo || isOpCombo || isUsuariosCombo) ? 'bar' : undefined,
     initialHideDelta: ddCfg ? ddCfg.hideDelta : undefined, // RappiStage 105
     initialMotivoSel: ddCfg ? ddCfg.motivoSel : undefined, // RappiStage 188
+    dataEdits: ddCfg ? ddCfg.dataEdits : undefined, dataEditsPos: ddCfg ? ddCfg.dataEditsPos : undefined, // RappiStage 190
     initialSelectedLabels: (ddCfg && ddCfg.labels && ddCfg.labels.length) ? ddCfg.labels
       : isInvestParceiro ? ['Faturamento','Investimento do Parceiro','% Reinvestido']
       : isQoqCombo ? ['Faturamento (R$)','Variação QoQ (%)','Ticket Médio (R$)','MKD (%)']
@@ -25083,6 +25237,7 @@ window.addEventListener('load', () => {
           gridId: p.gridId,
           initialSelectedLabels: p.initialSelectedLabels,
           initialSeriesChartType: p.initialSeriesChartType,
+          dataEdits: p.dataEdits, dataEditsPos: p.dataEditsPos, // RappiStage 190
           restrict: p.restrict,
         });
       } catch(panelErr){ console.error('Falha ao montar painel de gráfico', p && p.canvasId, panelErr); }
