@@ -16841,13 +16841,19 @@ function rsMatchBrands(base){
   const cat = BRANDS.slice();
   const sameAgm = (x, agm) => !agm || !x.agm || rsNorm(x.agm) === agm || rsNorm(x.agm).split('@')[0] === agm.split('@')[0];
   base.match = {}; base.matchName = {}; base.unmatched = [];
-  Object.keys(base.marcas).forEach(key => {
+  /* RappiStage 192: 1º os nomes EXATOS de todas as marcas do CSV, depois os parecidos — e um parecido nunca toma a marca
+     do catálogo que já tem par. Antes, "Market Petz" (1ª no CSV do danillo) casava por nome parecido com a "Petz" do
+     catálogo e a Petz de verdade ficava "sem par" (KPIs da Petz vazios). */
+  const keys = Object.keys(base.marcas), exactOf = {};
+  keys.forEach(key => { const M = base.marcas[key], n = rsNorm(M.nome), agm = rsNorm(M.agm); exactOf[key] = cat.filter(x => rsNorm(x.name) === n).find(x => sameAgm(x, agm)) || null; });
+  const taken = new Set(keys.map(k => exactOf[k] && exactOf[k].id).filter(Boolean));
+  keys.forEach(key => {
     const M = base.marcas[key], nome = M.nome, n = rsNorm(nome), agm = rsNorm(M.agm);
     const exact = cat.filter(x => rsNorm(x.name) === n);
-    let b = exact.find(x => sameAgm(x, agm)) || null;
+    let b = exactOf[key];
     if(!b){
-      const cands = cat.filter(x => sameAgm(x, agm) && x.agm && (rsNorm(x.name).indexOf(n) !== -1 || n.indexOf(rsNorm(x.name)) !== -1));
-      if(cands.length === 1) b = cands[0];
+      const cands = cat.filter(x => sameAgm(x, agm) && x.agm && !taken.has(x.id) && (rsNorm(x.name).indexOf(n) !== -1 || n.indexOf(rsNorm(x.name)) !== -1));
+      if(cands.length === 1){ b = cands[0]; taken.add(b.id); }
     }
     if(!b && agm){
       const ref = exact[0] || null;
