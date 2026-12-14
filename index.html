@@ -2584,27 +2584,66 @@ body:not([data-screen="screen-setup"]) .admin-fab{display:none !important;}
       <div class="setup-card" id="query-card">
         <div class="setup-step-label"><span class="step-num">1</span> Gerar o CSV no Snowflake</div>
         <div id="rs-query-aviso" role="status" style="display:none;margin:0 0 14px;padding:12px 14px;border-radius:10px;font-size:14px;line-height:1.5;"></div>
-        <ol style="margin:0 0 14px;padding-left:20px;font-size:14px;line-height:1.7;color:#5E5652;">
-          <li>Clique em <b>Copiar query completa (com YoY)</b> — traz também os meses do ano anterior para o sub-bloco YoY e demora mais — ou em <b>Copiar query rápida (sem YoY)</b>. As duas já vão com o seu e-mail de login.</li>
-          <li>No Snowflake, abra uma planilha nova do Snowsight, cole a query e clique em <b>Run All</b> (Ctrl + Shift + Enter). Leva cerca de 10 minutos.</li>
-          <li>Quando terminar, baixe o resultado como <b>CSV</b> e clique em <b>Próximo</b> para subir o arquivo.</li>
-        </ol>
-        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
-          <button type="button" class="btn btn-primary btn-sm" id="rs-query-copy" title="Traz também os meses do ano anterior (YoY). Mais demorada.">📋 Copiar query completa (com YoY)</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="rs-query-copy-fast" title="Sem os meses do ano anterior: o sub-bloco YoY fica indisponível.">⚡ Copiar query rápida (sem YoY)</button>
-          <span style="font-size:13px;color:#5E5652;">E-mail na query: <b id="rs-query-email"></b></span>
+        <!-- RappiStage 196: tela reorganizada — (marcas) → query + copiar logo abaixo → como rodar -->
+        <style>
+          #query-card .rsq-sec{margin:0 0 18px;}
+          #query-card .rsq-h{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:#1E1B1A;margin:0 0 8px;}
+          #query-card .rsq-n{flex:none;width:22px;height:22px;border-radius:50%;background:#FFF1EA;color:#B8320F;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;}
+          #query-card .rsq-sub{font-weight:400;color:#837A76;font-size:12.5px;}
+          #query-card .rsq-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;}
+          #query-card .rsq-hint{font-size:12px;color:#837A76;margin-top:6px;}
+          #query-card .rsq-run{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
+          #query-card .rsq-run > div{background:#FAF8F6;border:1px solid #EFE9E5;border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.45;color:#5E5652;}
+          #query-card .rsq-run .k{display:block;font-size:11px;font-weight:800;color:#B8320F;letter-spacing:.05em;text-transform:uppercase;margin-bottom:3px;}
+          #query-card .rsq-foot{font-size:12px;color:#837A76;margin-top:14px;padding-top:10px;border-top:1px solid #F0EAE6;}
+          #query-card #rs-extras > summary{list-style:none;}
+          #query-card #rs-extras > summary::-webkit-details-marker{display:none;}
+          @media (max-width:640px){ #query-card .rsq-run{grid-template-columns:1fr;} }
+          #query-card > .setup-step-label .step-num{display:none;}
+          #query-card #rs-query-msg{color:#1F6B3A;}
+          #query-card #rs-query-msg.rsq-err{color:#B8320F;}
+        </style>
+        <div class="rsq-sec" id="rsq-sec-marcas">
+          <details id="rs-extras" style="border:1.5px solid #FFB894;border-radius:12px;padding:12px 14px;background:linear-gradient(90deg,#FFF1E8,#FFFAF6);box-shadow:0 2px 8px rgba(255,77,0,.08);">
+            <summary id="rs-extras-summary" style="cursor:pointer;font-size:14px;font-weight:700;color:#1E1B1A;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;"><span id="rs-extras-title" style="display:inline-flex;align-items:center;gap:10px;flex:1;min-width:0;"><span style="flex:none;width:26px;height:26px;border-radius:50%;background:#FF4D00;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:17px;font-weight:700;line-height:1;">+</span><span style="display:flex;flex-direction:column;gap:2px;line-height:1.3;">Precisa fazer a apresentação para outra marca? <span style="font-weight:400;font-size:12.5px;color:#8A5A44;">(opcional - Cobrir férias ou apoio)</span></span></span> <span id="rs-extras-badge" style="display:none;padding:1px 8px;border-radius:999px;background:#FF4D00;color:#fff;font-size:11px;"></span><span id="rs-extras-cta" style="margin-left:auto;flex:none;white-space:nowrap;font-size:12.5px;font-weight:700;color:#FF4D00;">Adicionar marcas ›</span></summary>
+            <p id="rs-extras-help" style="margin:8px 0;font-size:12.5px;line-height:1.5;color:#5E5652;">As marcas escolhidas entram na query junto com a sua carteira e aparecem na escolha de marca depois de subir o CSV. Ao terminar a cobertura, clique em <b>Limpar</b>.</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <input id="rs-extras-input" list="rs-extras-list" placeholder="Digite o nome da marca (ex.: Petz)" autocomplete="off" style="flex:1;min-width:220px;padding:7px 10px;border:1px solid #E5DDD8;border-radius:8px;font-size:13px;">
+              <button type="button" class="btn btn-ghost btn-sm" id="rs-extras-add">Adicionar</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="rs-extras-clear" style="display:none;">Limpar</button>
+            </div>
+            <datalist id="rs-extras-list"></datalist>
+            <div id="rs-extras-grid" style="display:none;max-height:240px;overflow:auto;margin-top:8px;padding:6px;border:1px solid #F0E8E3;border-radius:8px;background:#fff;columns:3 200px;column-gap:14px;font-size:13px;"></div>
+            <div id="rs-extras-chips" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;"></div>
+          </details>
         </div>
-        <div id="rs-query-msg" role="status" style="font-size:13px;font-weight:600;color:#B8320F;min-height:20px;margin-bottom:8px;"></div>
-        <textarea id="rs-query-text" readonly spellcheck="false" aria-label="Query do RappiStage" style="width:100%;height:170px;resize:vertical;box-sizing:border-box;font:12px/1.5 ui-monospace,Consolas,monospace;color:#1E1B1A;background:#FAF8F6;border:1px solid #E5E0DC;border-radius:8px;padding:10px;white-space:pre;overflow:auto;"></textarea>
-        <div style="font-size:12px;color:#837A76;margin-top:6px;">Versão da query: <span id="rs-query-versao"></span>. Já tem um CSV recente? Clique em <b>Próximo</b>.</div>
+        <div class="rsq-sec">
+          <div class="rsq-h"><span class="rsq-n" id="rsq-n-query">1</span> Copie a query <span class="rsq-sub">· e-mail: <b id="rs-query-email"></b></span></div>
+          <textarea id="rs-query-text" readonly spellcheck="false" aria-label="Query do RappiStage" style="width:100%;height:130px;resize:vertical;box-sizing:border-box;font:12px/1.5 ui-monospace,Consolas,monospace;color:#1E1B1A;background:#FAF8F6;border:1px solid #E5E0DC;border-radius:8px;padding:10px;white-space:pre;overflow:auto;"></textarea>
+          <div class="rsq-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="rs-query-copy" title="Traz também os meses do ano anterior (YoY). Mais demorada.">📋 Copiar query completa (com YoY)</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="rs-query-copy-fast" title="Sem os meses do ano anterior: o sub-bloco YoY fica indisponível.">⚡ Copiar query rápida (sem YoY)</button>
+          </div>
+          <div class="rsq-hint">A completa traz também os meses do ano anterior (sub-bloco YoY) e demora mais.</div>
+          <div id="rs-query-msg" role="status" style="font-size:13px;font-weight:600;min-height:18px;margin-top:8px;"></div>
+        </div>
+        <div class="rsq-sec" style="margin-bottom:0;">
+          <div class="rsq-h"><span class="rsq-n" id="rsq-n-run">2</span> Rode no Snowflake</div>
+          <div class="rsq-run">
+            <div><span class="k">Cole</span>Abra o Snowflake e cole a query.</div>
+            <div><span class="k">Rode</span>Clique em <b>Run All</b> (Ctrl + Shift + Enter). Leva cerca de 10 min.</div>
+            <div><span class="k">Baixe</span>Baixe o resultado como <b>CSV</b> e clique em <b>Próximo</b>.</div>
+          </div>
+        </div>
+        <div class="rsq-foot">Versão da query: <b id="rs-query-versao"></b> · Já tem um CSV recente? Clique em <b>Próximo</b>.</div>
       </div>
       <script type="text/plain" id="rs-query-src">/* NOVIDADES DA QUERY — aparecem no aviso da etapa "Gerar CSV" da plataforma.
    A CADA MUDANÇA NA QUERY: troque a VERSAO (data de hoje) e reescreva a lista abaixo
    (o que mudou, em linguagem de AGM, 1 item por linha começando com "- ").
    Depois rode: python _work/embutir_query.py   (gera a próxima RappiStage_NNN.html + index.html)
-   VERSAO: 04/12/2026
-   - Top Sellers: agora vêm os 20 maiores produtos em Total Price, os 20 maiores em Unidades e os 20 maiores em Pedidos — o AGM escolhe na plataforma por qual critério o ranking é montado.
-   - Top Sellers: unidades e pedidos do mesmo produto no período anterior (variação por unidades e por pedidos).
+   VERSAO: 14/12/2026
+   - Marcas extras (opcional): na etapa "Gerar CSV" dá para incluir pontualmente marcas de outra carteira (cobertura de férias, apoio de assistente). Sem marcas extras, a query traz exatamente a mesma carteira de antes.
+   - Continua valendo: Top Sellers com os 20 maiores em Total Price, Unidades e Pedidos.
 */
 /* =====================================================================================
    RappiStage — QUERY ÚNICA (1 arquivo para subir na plataforma)
@@ -2716,6 +2755,7 @@ SET AGM    = 'seu.email@rappi.com';                                     -- e-mai
 SET DT_INI = DATEADD(MONTH, -15, DATE_TRUNC(MONTH, CURRENT_DATE))::DATE;   -- 1º dia do mês, 15 meses atrás
 SET DT_FIM = CURRENT_DATE;                                                 -- exclusivo → dados até D-1
 SET YOY    = 1;   -- 1 = query COMPLETA (com YoY: meses do ano anterior, mais demorada) | 0 = query RÁPIDA (sem YoY)
+SET EXTRAS = '';  -- OPCIONAL (v193): marcas de OUTRA carteira, pontuais (férias/apoio), separadas por | — ex.: 'Petz|Cobasi'. Vazio = só a carteira do AGM
 ALTER SESSION SET STATEMENT_TIMEOUT_IN_SECONDS = 3600;   -- até 1 h: carteiras grandes não são cortadas no limite padrão de 15 min
 
 WITH
@@ -2748,9 +2788,15 @@ LOJAS AS (
       AND COALESCE(DS.SUBVERTICAL, '') <> 'TURBO'
       AND COALESCE(S.STORE_TYPE, '') NOT ILIKE '%turbo%'
       AND COALESCE(S.STORE_NAME, '') NOT ILIKE '%turbo%'
-      AND IFF(S.BRAND_GROUP_NAME = 'Carrefour',
-              IFF(S.STORE_TYPE IN ('carrefour_farm', 'carrefour_super_farm_nc'), 'joao.frausto@rappi.com', 'rubia.beloto@rappi.com'),
-              DS.AGM) LIKE $AGM
+      AND (IFF(S.BRAND_GROUP_NAME = 'Carrefour',
+               IFF(S.STORE_TYPE IN ('carrefour_farm', 'carrefour_super_farm_nc'), 'joao.frausto@rappi.com', 'rubia.beloto@rappi.com'),
+               DS.AGM) LIKE $AGM
+           -- v193: marcas extras pontuais (SET EXTRAS). Compara o nome da marca sem acento, espaço ou pontuação.
+           --       As lojas extras continuam com o AGM titular na coluna agm. EXTRAS vazio = filtro igual ao de antes.
+           OR ($EXTRAS <> '' AND CONTAINS(
+                 '|' || REGEXP_REPLACE(TRANSLATE(LOWER($EXTRAS), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn'), '[^a-z0-9|]', '') || '|',
+                 '|' || REGEXP_REPLACE(TRANSLATE(LOWER(IFF(S.BRAND_GROUP_NAME = 'Petz' AND S.STORE_TYPE ILIKE '%zeenow%', 'Zee Now', S.BRAND_GROUP_NAME)),
+                                                 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn'), '[^a-z0-9]', '') || '|')))
       AND DS.STORE_ID <> 0                    -- STORE_ID 0 = balde de pedidos sem loja
     QUALIFY ROW_NUMBER() OVER (PARTITION BY DS.STORE_ID ORDER BY DS.AGM) = 1
 ),
@@ -6179,6 +6225,23 @@ function multiBrandDisplayName(selectedBrands){
 // Lista fixa de e-mails com acesso à área de Administrador (botão de engrenagem na topbar/dashboard).
 // Protótipo: sem backend de autenticação/roles, então o controle de acesso é feito por lista fixa no código.
 const ADMIN_EMAILS = ['joao.frausto@rappi.com'];
+/* RappiStage 193/194: ASSISTENTES — pessoas que não são AGM mas montam apresentações para os AGMs. v194: QUALQUER e-mail
+   @rappi.com que não seja AGM do catálogo nem admin entra como assistente (sem lista para manter). Assistente não tem
+   carteira: vê a lista de todas as marcas e marca as que precisa na etapa Gerar CSV. RS_ASSISTENTES fica só para
+   e-mails de fora do domínio, se um dia precisar (um por linha, em minúsculas). */
+const RS_ASSISTENTES = [
+];
+const RS_DOMINIO = '@rappi.com';
+function rsIsAgmEmail(email){
+  const n = String(email || '').trim().toLowerCase(), u = n.split('@')[0];
+  return (BRANDS || []).some(b => b && b.agm && !b.rsDyn && (String(b.agm).trim().toLowerCase() === n || String(b.agm).trim().toLowerCase().split('@')[0] === u));
+}
+function rsIsAssistente(email){
+  const n = String(email || '').trim().toLowerCase();
+  if(!n) return false;
+  if(RS_ASSISTENTES.some(a => String(a).trim().toLowerCase() === n)) return true;
+  return n.endsWith(RS_DOMINIO) && !isAdminUser(n) && !rsIsAgmEmail(n);
+}
 function isAdminUser(email){
   if(!email) return false;
   const norm = String(email).trim().toLowerCase();
@@ -6202,7 +6265,84 @@ function getAgmBrands(userEmail){
     const agmNorm = String(b.agm).trim().toLowerCase();
     return agmNorm === norm || agmNorm.split('@')[0] === normUser;
   });
-  return matches.length ? matches : BRANDS;
+  // RappiStage 193: + marcas extras (pontuais) do usuário. Assistente não tem carteira: vê só as extras.
+  const extra = rsExtrasBrands();
+  const own = rsIsAssistente(norm) ? matches : (matches.length ? matches : BRANDS);
+  const ids = new Set(own.map(b => b.id));
+  return own.concat(extra.filter(b => !ids.has(b.id)));
+}
+/* RappiStage 193: MARCAS EXTRAS — opcionais e pontuais (férias de outro AGM, apoio de assistente). Ficam salvas neste
+   navegador, por e-mail, até a pessoa clicar em Limpar. Entram na query (SET EXTRAS) e na escolha de marca. */
+var RS_EXTRAS_KEY = 'rappistage_marcas_extras_v1';
+function rsExtraKey(s){ return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function rsExtrasAll(){ try { return JSON.parse(localStorage.getItem(RS_EXTRAS_KEY) || '{}') || {}; } catch(e){ return {}; } }
+function rsExtrasGet(){ const u = state.user && state.user.email; if(!u) return []; const l = rsExtrasAll()[String(u).toLowerCase()]; return Array.isArray(l) ? l : []; }
+function rsExtrasSet(list){
+  const u = state.user && state.user.email; if(!u) return;
+  const all = rsExtrasAll(); if(list.length) all[String(u).toLowerCase()] = list; else delete all[String(u).toLowerCase()];
+  try { localStorage.setItem(RS_EXTRAS_KEY, JSON.stringify(all)); } catch(e){}
+}
+function rsExtrasBrands(){
+  const keys = new Set(rsExtrasGet().map(rsExtraKey).filter(Boolean));
+  if(!keys.size) return [];
+  const base = window.RS_BASE;
+  return (BRANDS || []).filter(b => {
+    if(keys.has(rsExtraKey(b.name))) return true;
+    const k = base && base.match && base.match[b.id], M = k && base.marcas[k];
+    return !!(M && keys.has(rsExtraKey(M.nome)));
+  });
+}
+function rsExtrasRender(){
+  const box = document.getElementById('rs-extras'); if(!box) return;
+  const list = rsExtrasGet(), u = String((state.user && state.user.email) || '').toLowerCase();
+  const chips = document.getElementById('rs-extras-chips'), badge = document.getElementById('rs-extras-badge'), clr = document.getElementById('rs-extras-clear');
+  chips.innerHTML = list.map((n, i) => '<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 6px 3px 10px;border-radius:999px;background:#FFF1EA;border:1px solid #FFD2BD;font-size:12.5px;">' + escapeHtml(n) +
+    ' <button type="button" data-i="' + i + '" class="rs-extras-del" title="Tirar esta marca" style="border:0;background:none;cursor:pointer;color:#B8320F;font-size:14px;line-height:1;">×</button></span>').join('');
+  chips.querySelectorAll('.rs-extras-del').forEach(bt => bt.addEventListener('click', () => { const l = rsExtrasGet().slice(); l.splice(+bt.dataset.i, 1); rsExtrasChanged(l); }));
+  badge.style.display = list.length ? '' : 'none'; badge.textContent = list.length + (list.length === 1 ? ' marca' : ' marcas');
+  clr.style.display = list.length ? '' : 'none';
+  if(list.length || rsIsAssistente(u)) box.open = true;
+  const asst = rsIsAssistente(u), grid = document.getElementById('rs-extras-grid'), addB = document.getElementById('rs-extras-add'), inp = document.getElementById('rs-extras-input');
+  addB.style.display = asst ? 'none' : '';
+  inp.placeholder = asst ? 'Filtrar a lista de marcas' : 'Digite o nome da marca (ex.: Petz)';
+  grid.style.display = asst ? '' : 'none';
+  if(asst){
+    const sel = new Set(list.map(rsExtraKey)), f = rsExtraKey(inp.value), seenG = new Set();
+    grid.innerHTML = (BRANDS || []).filter(b => !b.rsDyn && !RS_MARCA_ALIAS[String(b.name).toLowerCase()]).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+      .filter(b => { const k = rsExtraKey(b.name); if(seenG.has(k)) return false; seenG.add(k); return !f || k.indexOf(f) !== -1 || sel.has(k); })
+      .map(b => '<label style="display:flex;gap:6px;align-items:center;padding:3px 4px;break-inside:avoid;cursor:pointer;"><input type="checkbox" class="rs-extras-ck" value="' + escapeHtml(b.name) + '"' + (sel.has(rsExtraKey(b.name)) ? ' checked' : '') + '> ' + escapeHtml(b.name) +
+        (b.agm ? ' <span style="color:#A39A96;font-size:11.5px;">· ' + escapeHtml(agmDisplayName(b.agm)) + '</span>' : '') + '</label>').join('');
+    grid.querySelectorAll('.rs-extras-ck').forEach(ck => ck.addEventListener('change', () => {
+      let l = rsExtrasGet().slice(); const k = rsExtraKey(ck.value);
+      l = l.filter(n => rsExtraKey(n) !== k); if(ck.checked) l.push(ck.value);
+      rsExtrasChanged(l);
+      const mm = document.getElementById('rs-query-msg'); if(mm) mm.classList.remove('rsq-err'); if(mm) mm.textContent = l.length ? 'Marcas atualizadas na query. Agora é só copiar.' : '';
+    }));
+  }
+  const seen = new Set(), dl = document.getElementById('rs-extras-list');
+  dl.innerHTML = (BRANDS || []).filter(b => !b.rsDyn && b.agm && String(b.agm).toLowerCase() !== u && !RS_MARCA_ALIAS[String(b.name).toLowerCase()])
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+    .filter(b => { const k = rsExtraKey(b.name); if(seen.has(k)) return false; seen.add(k); return true; })
+    .map(b => '<option value="' + escapeHtml(b.name) + '">' + escapeHtml(agmDisplayName(b.agm)) + '</option>').join('');
+}
+function rsExtrasChanged(list){
+  rsExtrasSet(list); rsExtrasRender(); rsQueryFill();
+  if(typeof renderVerticalGrid === 'function'){ try{ renderVerticalGrid(); populateBrandSelect(); rsSyncSingleVertical(); }catch(e){} }
+}
+/* Com as marcas extras o número de verticais muda: refaz o "pula a vertical quando só existe uma". */
+function rsSyncSingleVertical(){
+  const cards = verticalGrid.querySelectorAll('.vertical-card');
+  state._singleVertical = cards.length === 1;
+  if(cards.length === 1 && state.vertical !== cards[0].dataset.vertical) cards[0].click();
+}
+function rsExtrasAdd(){
+  const inp = document.getElementById('rs-extras-input');
+  const raw = String(inp.value || '').replace(/[|']/g, ' ').replace(/\s+/g, ' ').trim();
+  if(!raw) return;
+  const l = rsExtrasGet().slice();
+  if(!l.some(n => rsExtraKey(n) === rsExtraKey(raw))) l.push(raw);
+  inp.value = ''; rsExtrasChanged(l);
+  const msg = document.getElementById('rs-query-msg'); if(msg) msg.textContent = 'Marca extra incluída. Copie a query de novo para gerar o CSV com ela.';
 }
 
 /* Ícone efetivo de uma vertical: imagem enviada pelo admin OU emoji padrão */
@@ -6572,6 +6712,8 @@ function rsNormEmail(e){ return String(e || '').replace(/\s+/g, '').toLowerCase(
 function rsAllowedEmails(){
   const set = new Set();
   ADMIN_EMAILS.forEach(e => { if(e) set.add(rsNormEmail(e)); });
+  RS_ASSISTENTES.forEach(e => { if(e) set.add(rsNormEmail(e)); }); // RappiStage 193
+  if(rsIsLocalHost()) set.add('assistente.teste' + RS_DOMINIO); // RappiStage 194: perfil de teste (só no modo local)
   (BRANDS || []).forEach(b => { if(b && b.agm && !b.rsDyn) set.add(rsNormEmail(b.agm)); });
   return Array.from(set).sort();
 }
@@ -6587,7 +6729,7 @@ function rsAuthMsg(title, sub, denied){
 function rsAuthShowLocal(){
   const box = document.getElementById('auth-local'), sel = document.getElementById('auth-local-select');
   rsAuthMsg('Modo local', 'Escolha o perfil para testar a plataforma.', '');
-  if(sel && !sel.options.length) rsAllowedEmails().forEach(e => { const o = document.createElement('option'); o.value = e; o.textContent = agmDisplayName(e) + ' — ' + e + (isAdminUser(e) ? ' (admin)' : ''); sel.appendChild(o); });
+  if(sel && !sel.options.length) rsAllowedEmails().forEach(e => { const o = document.createElement('option'); o.value = e; o.textContent = agmDisplayName(e) + ' — ' + e + (isAdminUser(e) ? ' (admin)' : '') + (rsIsAssistente(e) ? ' (assistente)' : ''); sel.appendChild(o); });
   if(box) box.style.display = '';
 }
 function rsEnterAs(email){
@@ -6604,7 +6746,7 @@ function rsEnterAs(email){
   meetingGrid.querySelectorAll('.meeting-card').forEach(c => c.classList.remove('selected'));
   goToSetupStep(0);
   const eyebrow = document.getElementById('setup-eyebrow');
-  if(eyebrow) eyebrow.textContent = `Passo 1 de ${setupStepOrder.length} · ${agmDisplayName(email)} — apenas suas contas aparecem abaixo`;
+  if(eyebrow) eyebrow.textContent = rsIsAssistente(email) ? `Passo 1 de ${setupStepOrder.length} · ${agmDisplayName(email)} (assistente) — aparecem as marcas que você marcar` : `Passo 1 de ${setupStepOrder.length} · ${agmDisplayName(email)} — apenas suas contas aparecem abaixo`;
   /* Melhoria de UX: com uma única vertical disponível, já seleciona e pula direto para a marca. */
   const onlyVerticalCards = verticalGrid.querySelectorAll('.vertical-card');
   if(onlyVerticalCards.length === 1){ onlyVerticalCards[0].click(); goToSetupStep(0); }
@@ -6624,7 +6766,7 @@ async function rsAuthInit(){
     if(r.ok){ const j = await r.json(); email = rsNormEmail(j && j.email); }
   }catch(e){ email = ''; }
   if(!email){ rsAuthMsg('Não foi possível confirmar seu acesso', 'Recarregue a página. Se continuar, fale com João Frausto.', ''); return; }
-  if(rsAllowedEmails().indexOf(email) === -1){
+  if(rsAllowedEmails().indexOf(email) === -1 && !rsIsAssistente(email)){ // RappiStage 194: qualquer @rappi.com entra (não-AGM = assistente)
     rsAuthMsg('Acesso não configurado', email, 'Seu acesso ainda não foi configurado. Fale com João Frausto.');
     return;
   }
@@ -6739,7 +6881,9 @@ function populateBrandSelect(){
   const pickerList = document.getElementById('brand-picker-list');
   if(pickerList){
     const relevantGroups = BRAND_GROUPS.filter(g => g.brandIds.filter(id => agmBrandIds.has(id)).length >= 2);
-    const avulsas = filtered.filter(b => !allGroupIds.has(b.id));
+    // RappiStage 193: marca de grupo cujo grupo não aparece (só 1 marca do grupo visível — ex.: marca extra) vira avulsa
+    const shownGroupIds = new Set(relevantGroups.flatMap(g => g.brandIds));
+    const avulsas = filtered.filter(b => !shownGroupIds.has(b.id));
 
     const groupPillsHtml = relevantGroups.map(g => {
       const isActive   = state._lockedGroup === g.id;
@@ -6981,11 +7125,45 @@ function rsQueryFill(){
   if(!src || !txt || !email) return;
   const raw = src.textContent, i0 = raw.search(/^SET AGM/m); // RappiStage 175: sem a instrução inicial
   txt.value = (i0 > 0 ? raw.slice(i0) : raw).replace("'seu.email@rappi.com'", "'" + email + "'").replace(/SET YOY\s*=\s*1;/, 'SET YOY    = ' + (state.rsQueryYoy === false ? 0 : 1) + ';'); // RappiStage 152
-  if(em) em.textContent = email;
+  const sm = document.querySelector('#rs-extras summary');
+  const nq = document.getElementById('rsq-n-query'), nr = document.getElementById('rsq-n-run'), asst = rsIsAssistente(email);
+  if(nq) nq.textContent = asst ? '2' : '1'; if(nr) nr.textContent = asst ? '3' : '2';
+  /* RappiStage 200: a caixa de marcas segue SEMPRE o perfil de quem está logado. Antes, depois de entrar como assistente, o título
+     "Escolha as marcas" ficava mesmo quando um AGM entrava em seguida no mesmo navegador. */
+  const bx = document.getElementById('rs-extras'), hp = document.getElementById('rs-extras-help');
+  if(sm && bx){
+    if(!window.RS_EXTRAS_AGM_UI) window.RS_EXTRAS_AGM_UI = { sm: sm.innerHTML, hp: hp ? hp.innerHTML : '', border: bx.style.border, bg: bx.style.background };
+    if(!bx.dataset.tg){ bx.dataset.tg = '1'; bx.addEventListener('toggle', () => { if(rsIsAssistente(state.user && state.user.email) && !bx.open) bx.open = true; }); }
+    const mode = asst ? 'asst' : 'agm';
+    if(bx.dataset.mode !== mode){
+      bx.dataset.mode = mode;
+      const U = window.RS_EXTRAS_AGM_UI;
+      if(asst){
+        if(hp) hp.innerHTML = 'Marque as marcas das quais você precisa dos dados: a query sai pronta só com elas. Rode no Snowflake, suba o CSV em <b>Próximo</b> e as marcas marcadas aparecem na escolha de marca.';
+        sm.innerHTML = '<span class="rsq-n">1</span><span style="font-size:14px;font-weight:700;color:#1E1B1A;">Escolha as marcas</span> <span style="font-weight:400;color:#837A76;">· marque as marcas que você vai apoiar</span> <span id="rs-extras-badge" style="display:none;padding:1px 8px;border-radius:999px;background:#FF4D00;color:#fff;font-size:11px;"></span>';
+        sm.style.cursor = 'default'; bx.style.background = '#fff'; bx.open = true;
+      } else {
+        sm.innerHTML = U.sm; if(hp) hp.innerHTML = U.hp;
+        sm.style.cursor = 'pointer'; bx.style.border = U.border; bx.style.background = U.bg; bx.open = false;
+      }
+    }
+  }
+  const ex = rsExtrasGet().map(n => String(n).replace(/[|']/g, ' ').trim()).filter(Boolean); // RappiStage 193
+  try{ rsExtrasRender(); }catch(e){}
+  // RappiStage 195: marca que na base tem outro nome (RS_MARCA_ALIAS: Cobasi = "Mundo Pet") vai para a query com os dois nomes
+  const exQ = ex.slice();
+  ex.forEach(n => Object.keys(RS_MARCA_ALIAS).forEach(k => { if(rsExtraKey(RS_MARCA_ALIAS[k]) === rsExtraKey(n) && !exQ.some(x => rsExtraKey(x) === rsExtraKey(k))) exQ.push(k.replace(/\b\w/g, c => c.toUpperCase())); }));
+  txt.value = txt.value.replace(/SET EXTRAS = '';/, "SET EXTRAS = '" + exQ.join('|') + "';");
+  if(em) em.textContent = email + (ex.length ? (rsIsAssistente(email) ? ' · marcas: ' : ' + marcas extras: ') + ex.join(', ') : '');
   rsQueryAviso();
 }
 function rsQueryCopy(){
   const txt = document.getElementById('rs-query-text'), msg = document.getElementById('rs-query-msg');
+  msg.classList.remove('rsq-err'); // RappiStage 196
+  if(rsIsAssistente(state.user && state.user.email) && !rsExtrasGet().length){ // RappiStage 193
+    msg.classList.add('rsq-err'); msg.textContent = 'Marque antes as marcas em "Escolha as marcas": sem marca, a query não traz nenhuma loja.';
+    const bx = document.getElementById('rs-extras'); if(bx) bx.open = true; return;
+  }
   const ok = () => { msg.textContent = '✓ Query ' + (state.rsQueryYoy === false ? 'RÁPIDA (sem YoY)' : 'COMPLETA (com YoY)') + ' copiada. Cole no Snowflake e rode com Run All.'; rsQueryMarcaCopiada(); };
   const manual = () => { txt.focus(); txt.select(); let d = false; try { d = document.execCommand('copy'); } catch(e){} if(d) ok(); else msg.textContent = 'O navegador bloqueou a cópia. O texto já está selecionado: use Ctrl+C.'; };
   rsQueryFill();
@@ -6993,6 +7171,10 @@ function rsQueryCopy(){
 }
 document.getElementById('rs-query-copy').addEventListener('click', () => { state.rsQueryYoy = true; rsQueryCopy(); }); // RappiStage 152
 document.getElementById('rs-query-copy-fast').addEventListener('click', () => { state.rsQueryYoy = false; rsQueryCopy(); });
+document.getElementById('rs-extras-add').addEventListener('click', rsExtrasAdd); // RappiStage 193
+document.getElementById('rs-extras-input').addEventListener('input', () => { if(rsIsAssistente(state.user && state.user.email)) rsExtrasRender(); });
+document.getElementById('rs-extras-input').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); rsExtrasAdd(); } });
+document.getElementById('rs-extras-clear').addEventListener('click', () => { rsExtrasChanged([]); const m = document.getElementById('rs-query-msg'); if(m) m.textContent = rsIsAssistente(state.user && state.user.email) ? 'Seleção limpa: marque as marcas para gerar a query.' : 'Marcas extras removidas: a query volta a trazer só a sua carteira.'; });
 /* RappiStage 139: aviso de query nova. O carimbo é calculado do próprio texto da query embutida, então
    QUALQUER alteração na query acende o aviso, sem precisar lembrar de mudar nada. Ao mudar a query,
    atualize só RS_QUERY_VERSAO e RS_QUERY_NOVIDADES (o que o AGM vai ler no aviso). */
@@ -7022,7 +7204,8 @@ function rsQueryMarcaCopiada(){
   rsQueryAviso();
 }
 function rsQueryAviso(){
-  { var bx = document.getElementById('rs-query-aviso'); if(bx){ bx.style.display = 'none'; bx.innerHTML = ''; } return; } // RappiStage 182: aviso retirado
+  { var vv = document.getElementById('rs-query-versao'); if(vv){ try{ vv.textContent = rsQueryMeta().versao || '—'; }catch(e){} } // RappiStage 196
+    var bx = document.getElementById('rs-query-aviso'); if(bx){ bx.style.display = 'none'; bx.innerHTML = ''; } return; } // RappiStage 182: aviso retirado
   var box = document.getElementById('rs-query-aviso'), v = document.getElementById('rs-query-versao');
   var meta = rsQueryMeta(), ver = meta.versao;
   if(v) v.textContent = ver || '—';
@@ -16866,7 +17049,7 @@ function rsMatchBrands(base){
     }
     if(b && !base.match[b.id]){ base.match[b.id] = key; base.matchName[key] = b.name; } else base.unmatched.push(nome);
   });
-  if(typeof renderVerticalGrid === 'function' && document.querySelector('#screen-setup.active')){ try{ renderVerticalGrid(); populateBrandSelect(); }catch(e){} }
+  if(typeof renderVerticalGrid === 'function' && document.querySelector('#screen-setup.active')){ try{ renderVerticalGrid(); populateBrandSelect(); rsSyncSingleVertical(); }catch(e){} }
 }
 
 /* ---------- somas por intervalo [s, e) ---------- */
